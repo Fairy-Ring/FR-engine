@@ -13,10 +13,17 @@ export default class UpdateInvFullEncoder extends ServerGameMessageEncoder<Updat
         const comType = Component.get(component);
         const size = Math.min(inv.capacity, comType.width * comType.height);
 
-        // todo: size should be the index of the last non-empty slot
-        buf.p2(component);
-        buf.p2(size);
+        // only send up to the last slot in use (anything beyond is cleared by the client)
+        let max = 0;
         for (let slot = 0; slot < size; slot++) {
+            if (inv.get(slot)) {
+                max = slot + 1;
+            }
+        }
+
+        buf.p2(component);
+        buf.p2(max);
+        for (let slot = 0; slot < max; slot++) {
             const obj = inv.get(slot);
 
             if (obj) {
@@ -41,9 +48,17 @@ export default class UpdateInvFullEncoder extends ServerGameMessageEncoder<Updat
         const comType = Component.get(component);
         const size = Math.min(inv.capacity, comType.width * comType.height);
 
+        // same max as encode(): last used slot + 1
+        let max = 0;
+        for (let slot = 0; slot < size; slot++) {
+            if (inv.get(slot)) {
+                max = slot + 1;
+            }
+        }
+
         let length: number = 0;
         length += 3;
-        for (let slot = 0; slot < size; slot++) {
+        for (let slot = 0; slot < max; slot++) {
             const obj = inv.get(slot);
             if (obj) {
                 length += 2;
