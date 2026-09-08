@@ -105,10 +105,15 @@ export default class InstanceController {
 
     getSaveCoord(current: CoordGrid, previousOverworld: CoordGrid | null): CoordGrid {
         const instance = this.findInstanceByCoord(current);
+        const fallback = previousOverworld && !CoordGrid.isInstanceX(previousOverworld.x) ? previousOverworld : { level: 0, x: 3222, z: 3222 };
         if (!instance) {
-            return current;
+            // A stale instance tile must never be persisted or treated as a valid login location.
+            return CoordGrid.isInstanceX(current.x) ? fallback : current;
         }
-        return instance.exitCoord ?? previousOverworld ?? { level: 0, x: 3222, z: 3222 };
+        if (instance.exitCoord && !CoordGrid.isInstanceX(instance.exitCoord.x)) {
+            return instance.exitCoord;
+        }
+        return fallback;
     }
 
     /**
@@ -198,6 +203,16 @@ export default class InstanceController {
      */
     findInstanceByCoord(coord: CoordGrid): InstanceRecord | null {
         return this.findInstanceByTile(coord.level, coord.x, coord.z);
+    }
+
+    /**
+     * Return whether movement leaves the private instance containing the old tile.
+     * A move between zones in the same instance is not a leave; a move to another
+     * instance or to the overworld is, so the old instance can be reclaimed now.
+     */
+    isLeavingInstance(previous: CoordGrid, current: CoordGrid): boolean {
+        const previousInstance = this.findInstanceByCoord(previous);
+        return previousInstance !== null && previousInstance !== this.findInstanceByCoord(current);
     }
 
     /**

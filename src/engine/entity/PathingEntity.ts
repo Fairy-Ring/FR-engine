@@ -186,7 +186,7 @@ export default abstract class PathingEntity extends Entity {
 
         if (CoordGrid.zone(previousX) !== CoordGrid.zone(this.x) || CoordGrid.zone(previousZ) !== CoordGrid.zone(this.z) || previousLevel != this.level) {
             World.gameMap.getZone(previousX, previousZ, previousLevel).leave(this);
-            if (this instanceof Player && CoordGrid.isInstanceX(previousX) && !CoordGrid.isInstanceX(this.x)) {
+            if (this instanceof Player && World.instances.isLeavingInstance({ level: previousLevel, x: previousX, z: previousZ }, { level: this.level, x: this.x, z: this.z })) {
                 World.instances.playerLeft({ level: previousLevel, x: previousX, z: previousZ });
             }
             World.gameMap.getZone(this.x, this.z, this.level).enter(this);
