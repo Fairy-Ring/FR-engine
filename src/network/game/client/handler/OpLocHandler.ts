@@ -1,4 +1,6 @@
 import LocType from '#/cache/config/LocType.js';
+import { CoordGrid } from '#/engine/CoordGrid.js';
+import Loc from '#/engine/entity/Loc.js';
 import { Interaction } from '#/engine/entity/Interaction.js';
 import { NetworkPlayer } from '#/engine/entity/NetworkPlayer.js';
 import ServerTriggerType from '#/engine/script/ServerTriggerType.js';
@@ -6,6 +8,22 @@ import World from '#/engine/World.js';
 import ClientGameMessageHandler from '#/network/game/client/ClientGameMessageHandler.js';
 import OpLoc from '#/network/game/client/model/OpLoc.js';
 import UnsetMapFlag from '#/network/game/server/model/UnsetMapFlag.js';
+
+function locTypeFor(player: NetworkPlayer, loc: Loc): LocType {
+    let locType = LocType.get(loc.type);
+    if (locType.multivarp !== -1) {
+        const state = player.getVar(locType.multivarp) as number;
+        if (state >= 0 && state < locType.multiloc.length && locType.multiloc[state] !== -1) {
+            locType = LocType.get(locType.multiloc[state]);
+        }
+    } else if (locType.multivarbit !== -1) {
+        const state = player.getVarBit(locType.multivarbit);
+        if (state >= 0 && state < locType.multiloc.length && locType.multiloc[state] !== -1) {
+            locType = LocType.get(locType.multiloc[state]);
+        }
+    }
+    return locType;
+}
 
 export default class OpLocHandler extends ClientGameMessageHandler<OpLoc> {
     handle(message: OpLoc, player: NetworkPlayer): boolean {
@@ -27,27 +45,24 @@ export default class OpLocHandler extends ClientGameMessageHandler<OpLoc> {
             return false;
         }
 
-        const loc = World.getLoc(x, z, player.level, locId);
+        let loc = World.getLoc(x, z, player.level, locId);
+        if (!loc) {
+            // Client sends the resolved child id for loc multi. Map loc stays the base.
+            const zone = World.gameMap.getZone(x, z, player.level);
+            for (const candidate of zone.getLocsSafe(CoordGrid.packZoneCoord(x, z))) {
+                if (locTypeFor(player, candidate).id === locId) {
+                    loc = candidate;
+                    break;
+                }
+            }
+        }
         if (!loc) {
             // bad client or lag: loc does not exist
             player.write(new UnsetMapFlag());
             return false;
         }
 
-        let locType = LocType.get(loc.type);
-        if (locType.multivarp !== -1) {
-            const state = player.getVar(locType.multivarp) as number;
-
-            if (state >= 0 && state < locType.multiloc.length && locType.multiloc[state] !== -1) {
-                locType = LocType.get(locType.multiloc[state]);
-            }
-        } else if (locType.multivarbit !== -1) {
-            const state = player.getVarBit(locType.multivarbit);
-
-            if (state >= 0 && state < locType.multiloc.length && locType.multiloc[state] !== -1) {
-                locType = LocType.get(locType.multiloc[state]);
-            }
-        }
+        const locType = locTypeFor(player, loc);
 
         if (!locType.op || locType.op[message.op - 1] === null || locType.op[message.op - 1] === 'hidden') {
             // bad client: not a valid loc option
