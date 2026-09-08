@@ -13,6 +13,7 @@ type InstanceRecord = {
     zonesEast: number;
     zonesNorth: number;
     exitCoord: CoordGrid | null;
+    pendingEntryUntil: number;
 };
 
 export default class InstanceController {
@@ -71,11 +72,43 @@ export default class InstanceController {
             floors,
             zonesEast,
             zonesNorth,
-            exitCoord: null
+            exitCoord: null,
+            // Creation and the first teleport are separate script operations.
+            pendingEntryUntil: Date.now() + 30000
         });
 
         this.incrementSlotPointer();
         return sw;
+    }
+
+    playerEntered(coord: CoordGrid): void {
+        const instance = this.findInstanceByCoord(coord);
+        if (instance) {
+            instance.pendingEntryUntil = 0;
+        }
+    }
+
+    playerLeft(coord: CoordGrid): void {
+        const index = this.instances.findIndex(instance => coord.level >= instance.sw.level && coord.level < instance.sw.level + instance.floors && coord.x >= instance.sw.x && coord.x < instance.sw.x + (instance.zonesEast << 3) && coord.z >= instance.sw.z && coord.z < instance.sw.z + (instance.zonesNorth << 3));
+        if (index === -1) {
+            return;
+        }
+
+        const instance = this.instances[index];
+        if (instance.pendingEntryUntil > Date.now() || !this.isInstanceEmpty(instance)) {
+            return;
+        }
+
+        this.deleteInstance(instance);
+        this.instances.splice(index, 1);
+    }
+
+    getSaveCoord(current: CoordGrid, previousOverworld: CoordGrid | null): CoordGrid {
+        const instance = this.findInstanceByCoord(current);
+        if (!instance) {
+            return current;
+        }
+        return instance.exitCoord ?? previousOverworld ?? { level: 0, x: 3222, z: 3222 };
     }
 
     /**
@@ -208,7 +241,7 @@ export default class InstanceController {
         // Walk backward so removals do not disturb the remaining indices.
         for (let index: number = this.instances.length - 1; index >= 0; index--) {
             const instance: InstanceRecord = this.instances[index];
-            if (!this.isInstanceEmpty(instance)) {
+            if (instance.pendingEntryUntil > Date.now() || !this.isInstanceEmpty(instance)) {
                 continue;
             }
 
