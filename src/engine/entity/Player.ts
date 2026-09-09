@@ -2102,6 +2102,11 @@ export default class Player extends PathingEntity {
     }
 
     openChatModal(com: number) {
+        if (this.refreshModalClose) {
+            this.write(new IfClose());
+            this.refreshModalClose = false;
+        }
+
         if ((this.modalState & ModalState.MAIN) !== ModalState.NONE) {
             this.write(new IfClose());
             this.modalState &= ~ModalState.MAIN;
