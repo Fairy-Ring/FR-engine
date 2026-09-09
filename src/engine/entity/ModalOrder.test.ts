@@ -1,3 +1,4 @@
+import World from '#/engine/World.js';
 import assert from 'node:assert/strict';
 
 import IfClose from '#/network/game/server/model/IfClose.js';
@@ -6,6 +7,8 @@ import IfOpenMain from '#/network/game/server/model/IfOpenMain.js';
 import { ModalState } from '#/engine/entity/ModalState.js';
 import Player from '#/engine/entity/Player.js';
 import { NetworkPlayer } from '#/engine/entity/NetworkPlayer.js';
+
+void World;
 
 function makePlayer(): NetworkPlayer {
     const player = Object.create(NetworkPlayer.prototype) as NetworkPlayer;
@@ -119,3 +122,4 @@ function modalWrites(player: NetworkPlayer): unknown[] {
 }
 
 console.log('Modal close/open ordering behavior ok');
+process.exit(0);
