@@ -544,9 +544,9 @@ export default class Player extends PathingEntity {
         const currentMapZoneX = (this.x >> 6) << 6;
         const currentMapZoneZ = (this.z >> 6) << 6;
         const currentMapZone = CoordGrid.packCoord(0, currentMapZoneX, currentMapZoneZ);
-        const mapZoneChanged = initialLogin || this.lastMapZone !== currentMapZone;
+        const mapZoneChanged = this.lastMapZone !== currentMapZone;
         if (mapZoneChanged) {
-            if (!initialLogin) {
+            if (!initialLogin && this.lastMapZone !== -1) {
                 this.triggerMapzoneExit((previousX >> 6) << 6, (previousZ >> 6) << 6);
             }
             this.triggerMapzone(currentMapZoneX, currentMapZoneZ);
@@ -556,12 +556,12 @@ export default class Player extends PathingEntity {
         const currentZoneX = (this.x >> 3) << 3;
         const currentZoneZ = (this.z >> 3) << 3;
         const currentZone = CoordGrid.packCoord(this.level, currentZoneX, currentZoneZ);
-        const zoneChanged = initialLogin || this.lastZone !== currentZone;
+        const zoneChanged = this.lastZone !== currentZone;
         if (!zoneChanged) {
             return;
         }
 
-        if (!initialLogin) {
+        if (!initialLogin && this.lastZone !== -1) {
             const previousZone = CoordGrid.packCoord(previousLevel, (previousX >> 3) << 3, (previousZ >> 3) << 3);
             const lastWasMulti = World.gameMap.isMulti(previousZone);
             const nowIsMulti = World.gameMap.isMulti(currentZone);
