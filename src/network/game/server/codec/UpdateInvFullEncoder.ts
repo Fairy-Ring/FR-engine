@@ -57,7 +57,7 @@ export default class UpdateInvFullEncoder extends ServerGameMessageEncoder<Updat
         }
 
         let length: number = 0;
-        length += 3;
+        length += 4; // p2 component + p2 count
         for (let slot = 0; slot < max; slot++) {
             const obj = inv.get(slot);
             if (obj) {
