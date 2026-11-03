@@ -352,6 +352,25 @@ export default class ClientCheatHandler extends ClientGameMessageHandler<ClientC
 
                 const count = Math.max(1, Math.min(tryParseInt(args[1], 1), 0x7fffffff));
                 player.invAdd(InvType.INV, obj, count);
+            } else if (cmd === 'givebank' && !Environment.NODE_PRODUCTION && player.staffModLevel >= 4) {
+                // custom (local harness / non-production): seed the bank without a booth deposit.
+                // ::givebank <item> (amount)
+                if (args.length < 1) {
+                    return false;
+                }
+
+                const obj = ObjType.getId(args[0]);
+                if (obj === -1) {
+                    return false;
+                }
+
+                const bank = InvType.getId('bank');
+                if (bank === -1) {
+                    return false;
+                }
+
+                const count = Math.max(1, Math.min(tryParseInt(args[1], 1), 0x7fffffff));
+                player.invAdd(bank, obj, count);
             } else if (cmd === 'giveother' && Environment.NODE_PRODUCTION) {
                 // custom
                 if (args.length < 2) {
