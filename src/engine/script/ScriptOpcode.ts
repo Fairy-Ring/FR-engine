@@ -122,8 +122,7 @@ export const enum ScriptOpcode {
     IF_SETOBJECT, // official
     IF_SETPLAYERHEAD, // official
     IF_SETPOSITION, // official
-    IF_SETRESUMEBUTTONS,
-    IF_ADDRESUMEBUTTON = IF_SETRESUMEBUTTONS, // LC name for the same int
+    IF_ADDRESUMEBUTTON,
     IF_SETROTATION,
     IF_SETSCROLLPOS, // official
     IF_SETTAB,
@@ -183,7 +182,6 @@ export const enum ScriptOpcode {
     SETGENDER,
     SETIDKIT,
     SET_SKILL_LEVEL,
-    SETSKINCOLOUR,
     SETTIMER,
     SOFTTIMER, // official
     SOUND_SYNTH, // official, newspost
@@ -215,7 +213,7 @@ export const enum ScriptOpcode {
     WEAKQUEUEVARARG,
     WEALTH_EVENT, // custom
     WEIGHT,
-    SETIDKCOLOUR, // official; appended so SETSKINCOLOUR keeps its 377 number
+    SETIDKCOLOUR, // official
     P_TEMPRUN, // appended (LC 289)
 
     // Npc ops (2500-2999)
@@ -595,9 +593,7 @@ export const ScriptOpcodeMap: Map<string, number> = new Map([
     ['IF_SETOBJECT', ScriptOpcode.IF_SETOBJECT],
     ['IF_SETPLAYERHEAD', ScriptOpcode.IF_SETPLAYERHEAD],
     ['IF_SETPOSITION', ScriptOpcode.IF_SETPOSITION],
-    ['IF_SETRESUMEBUTTONS', ScriptOpcode.IF_SETRESUMEBUTTONS],
-    // Do not map IF_ADDRESUMEBUTTON onto this int. CompilerTypeInfo is
-    // id→one name; the ADD row stole if_setresumebuttons and compile died.
+    ['IF_ADDRESUMEBUTTON', ScriptOpcode.IF_ADDRESUMEBUTTON],
     ['IF_SETSCROLLPOS', ScriptOpcode.IF_SETSCROLLPOS],
     ['IF_SETTAB', ScriptOpcode.IF_SETTAB],
     ['IF_SETTABACTIVE', ScriptOpcode.IF_SETTABACTIVE],
@@ -657,7 +653,6 @@ export const ScriptOpcodeMap: Map<string, number> = new Map([
     ['SETGENDER', ScriptOpcode.SETGENDER],
     ['SETIDKIT', ScriptOpcode.SETIDKIT],
     ['SET_SKILL_LEVEL', ScriptOpcode.SET_SKILL_LEVEL],
-    ['SETSKINCOLOUR', ScriptOpcode.SETSKINCOLOUR],
     ['SETIDKCOLOUR', ScriptOpcode.SETIDKCOLOUR],
     ['P_TEMPRUN', ScriptOpcode.P_TEMPRUN],
     ['SETTIMER', ScriptOpcode.SETTIMER],

@@ -31,7 +31,6 @@ import {
     SeqTypeValid,
     StringNotNull,
     GenderValid,
-    SkinColourValid,
     PlayerOpIndexValid,
     PlayerOpStateValid,
     HuntVisValid
@@ -873,12 +872,10 @@ const PlayerOps: CommandHandlers = {
         player.applyDamage(amount, type);
     },
 
-    // Same int as IF_ADDRESUMEBUTTON. Live script.dat is still 5-arg if_setresumebuttons.
-    // LC 289 ADD pops one; taking that handler left multi2 resume empty → No trigger if_button.
-    [ScriptOpcode.IF_SETRESUMEBUTTONS]: state => {
-        const [button1, button2, button3, button4, button5] = state.popInts(5);
+    [ScriptOpcode.IF_ADDRESUMEBUTTON]: state => {
+        const comId = state.popInt();
 
-        state.activePlayer.resumeButtons = [button1, button2, button3, button4, button5];
+        state.activePlayer.resumeButtons.push(comId);
     },
 
     [ScriptOpcode.TEXT_GENDER]: state => {
@@ -1233,11 +1230,6 @@ const PlayerOps: CommandHandlers = {
     [ScriptOpcode.SET_SKILL_LEVEL]: state => {
         const level = check(state.popInt(), NumberNotNull);
         state.activePlayer.skillLevel = level;
-    },
-
-    [ScriptOpcode.SETSKINCOLOUR]: state => {
-        const skin = check(state.popInt(), SkinColourValid);
-        state.activePlayer.colors[4] = skin;
     },
 
     // 274 PlayerOps SETIDKCOLOUR — slot into colors[] (0 hair, 1 torso, 2 legs, 3 boots, 4 skin)

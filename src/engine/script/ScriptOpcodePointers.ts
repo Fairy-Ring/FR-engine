@@ -519,9 +519,6 @@ const ScriptOpcodePointers: {
     [ScriptOpcode.SETGENDER]: {
         require: ['p_active_player']
     },
-    [ScriptOpcode.SETSKINCOLOUR]: {
-        require: ['p_active_player']
-    },
     [ScriptOpcode.SETIDKCOLOUR]: {
         require: ['p_active_player']
     },
