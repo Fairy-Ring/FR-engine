@@ -7,6 +7,7 @@ import { loadDir } from '#tools/pack/NameMap.js';
 import { fileExists } from '#tools/pack/FsCache.js';
 import { ParamPack, VarnPack, VarpPack, VarsPack, shouldBuild, CategoryPack, shouldBuildFile, shouldBuildFileList, VarbitPack } from '#tools/pack/PackFile.js';
 import FileStream from '#/io/FileStream.js';
+import { packCategoryConfigs } from '#tools/pack/config/CategoryConfig.js';
 
 export function isConfigBoolean(input: string): boolean {
     return input === 'yes' || input === 'no' || input === 'true' || input === 'false' || input === '1' || input === '0';
@@ -422,14 +423,7 @@ export async function packConfigs(cache: FileStream, modelFlags: number[]) {
     }
 
     if (rebuildCategory) {
-        const dat = Packet.alloc(1);
-        dat.p2(CategoryPack.size);
-        for (let i = 0; i < CategoryPack.size; i++) {
-            dat.p1(1);
-            dat.pjstr(CategoryPack.getById(i));
-
-            dat.p1(0);
-        }
+        const dat = packCategoryConfigs(CategoryPack.pack);
         dat.save('data/pack/server/category.dat');
         dat.release();
     }
