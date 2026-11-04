@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Diagnostic, DocumentSymbol, Hover, Location, WorkspaceEdit } from 'vscode-languageserver/node.js';
+import type { Diagnostic, DocumentSymbol, Hover, Location, SymbolInformation, WorkspaceEdit } from 'vscode-languageserver/node.js';
 import { Checker } from '../checker.js';
 import { createCompilerSession, withSourceText } from '../compiler.js';
 import { lspDiagnostic } from '../diagnostics.js';
@@ -15,11 +16,17 @@ const content = path.resolve(engine, '../content');
 const source = path.join(content, 'scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2');
 const uri = pathToFileURL(source).href;
 
-// This suite uses real content read-only. It never creates files in a watched content tree.
-test('content worktree engine resolution, override and compiler-derived dialect', async () => {
+// The real content corpus is read-only; temporary content fixtures live under TMPDIR.
+test('content worktree engine resolution, fallback, override and compiler-derived dialect', async () => {
     assert.equal(findContentRoot(path.dirname(source)), content);
     assert.equal(resolveEngineDir(content), engine);
     assert.equal(resolveEngineDir(content, engine), engine);
+    const unpaired = path.join(engine, 'missing-pair/content');
+    const missing = path.join(engine, 'missing-engine');
+    assert.equal(resolveEngineDir(content, undefined, missing), engine);
+    assert.equal(resolveEngineDir(unpaired, undefined, engine), engine);
+    assert.throws(() => resolveEngineDir(unpaired, './missing-engine', engine), /RS2_ENGINE_DIR/);
+    assert.throws(() => resolveEngineDir(unpaired, undefined, missing), /RS2_ENGINE_DIR/);
     assert.throws(() => resolveEngineDir(content, './missing-engine'), /RS2_ENGINE_DIR/);
     const dialect = await loadDialect(engine);
     assert(dialect.commands.get('p_delay')!.require!.includes('p_active_player'));
@@ -146,6 +153,52 @@ test('stdio handlers, unsaved diagnostics, newest edit and shutdown work on real
     assert.deepEqual(clean.items, []);
     assert(client.notifications.some(message => message.method === '$/progress'));
     assert.equal(fs.readFileSync(source, 'utf8'), original);
+    await client.close();
+});
+
+test('an unrelated cwd serves separate content roots using the server engine fallback', { timeout: 60000 }, async t => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rs2-lsp-multi-root-'));
+    const cwd = path.join(temp, 'orchestrator');
+    fs.mkdirSync(cwd);
+    const roots = ['first', 'second'].map(name => {
+        const root = path.join(temp, name, 'content');
+        fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'scripts/engine.rs2'), '[command,mes](string $text)\n[command,p_delay](int $delay)\n');
+        fs.writeFileSync(path.join(root, 'scripts/test.npc'), '[test_npc]\nname=Test NPC\n');
+        fs.writeFileSync(path.join(root, 'scripts/test.rs2'), `[opnpc1,test_npc]\nmes("${name}");\np_delay(1);\n`);
+        return root;
+    });
+    const client = new LspClient(cwd);
+    t.after(async () => {
+        try {
+            await client.close();
+        } catch {
+            await client.kill();
+        } finally {
+            fs.rmSync(temp, { recursive: true, force: true });
+        }
+    });
+    const initial = await client.request<{ capabilities: { workspace: { workspaceFolders: { supported: boolean; changeNotifications: boolean } } } }>('initialize', {
+        processId: process.pid,
+        rootUri: pathToFileURL(cwd).href,
+        capabilities: {}
+    });
+    assert.equal(initial.capabilities.workspace.workspaceFolders.supported, true);
+    assert.equal(initial.capabilities.workspace.workspaceFolders.changeNotifications, true);
+    client.notify('initialized');
+    for (const root of roots) {
+        client.notify('workspace/didChangeWorkspaceFolders', { event: { added: [{ uri: pathToFileURL(root).href, name: 'content' }], removed: [] } });
+        const file = path.join(root, 'scripts/test.rs2');
+        const document = { uri: pathToFileURL(file).href };
+        client.notify('textDocument/didOpen', { textDocument: { ...document, languageId: 'runescript', version: 1, text: fs.readFileSync(file, 'utf8') } });
+        assert.deepEqual((await client.request<{ items: Diagnostic[] }>('textDocument/diagnostic', { textDocument: document })).items, []);
+        const definitions = await client.request<Location[]>('textDocument/definition', { textDocument: document, position: { line: 1, character: 1 } });
+        assert.equal(definitions.length, 1);
+        assert.equal(definitions[0].uri, pathToFileURL(path.join(root, 'scripts/engine.rs2')).href);
+    }
+    const symbols = await client.request<SymbolInformation[]>('workspace/symbol', { query: 'p_delay' });
+    assert.equal(symbols.length, 2);
+    assert.deepEqual(new Set(symbols.map(symbol => symbol.location.uri)), new Set(roots.map(root => pathToFileURL(path.join(root, 'scripts/engine.rs2')).href)));
     await client.close();
 });
 

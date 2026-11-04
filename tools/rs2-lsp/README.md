@@ -25,11 +25,15 @@ worktree pair:
 <root>/engine/tools/rs2-lsp/launcher.mjs
 ```
 
-The server finds the content root from `scripts/engine.rs2`, then selects the
-sibling `engine/`. This works with worktree pairs and `FR-vault/vendor/`.
-`RS2_ENGINE_DIR` overrides the engine directory; a relative override is resolved
-from the content root. It selects the command/type/pointer tables and compiler
-adapter, not just the server executable. A missing engine is an error.
+For each opened file, the server finds the content root from
+`scripts/engine.rs2`, then selects that root's sibling `engine/`. If the sibling
+does not contain `tools/rs2check.ts`, it uses the engine that owns the server
+launcher. A launcher installed in `FR-vault/vendor/engine/` therefore provides
+the vendor engine as the fallback for unpaired content checkouts.
+`RS2_ENGINE_DIR` overrides this selection; a relative override is resolved from
+the content root. It selects the command/type/pointer tables and compiler
+adapter, not just the server executable. An invalid explicit override is an
+error, never a reason to use the fallback.
 
 ## Features
 
@@ -133,6 +137,26 @@ restricted `--tools` selection and read-only policy can further restrict a
 subagent. Do not use `diagnostics` with `file: "*"`: omp reserves that form for
 its built-in workspace checkers. Use a concrete RuneScript/config file or glob.
 For rename previews, pass `apply: false`; omp otherwise applies the edit.
+
+### Agents with an orchestrator cwd
+
+omp reads project configuration from its session cwd, not from the file being
+opened or an ancestor of that file. The content-owned configuration above does
+not configure an agent whose cwd is a separate orchestrator directory. Install
+`.omp/lsp.json` and `.omp/config.yml` in that directory too. Use an absolute
+launcher path there, for example `/path/to/FR-vault/vendor/engine/tools/rs2-lsp/launcher.mjs`,
+with the same file types, language ID and subagent settings shown above.
+Set `rootMarkers` to `[".omp/lsp.json"]`: this is a cwd-only activation gate,
+not a rule for selecting the content root or its engine.
+
+The initial LSP workspace is the session cwd. Before opening a file outside
+that checkout, omp adds the file's actual Git checkout as a workspace folder.
+This server advertises workspace-folder changes and keeps a separate project
+for each content root. One configured server can therefore serve files from
+multiple worktree pairs while its process remains in the orchestrator cwd.
+The absolute launcher locates server code; it does not pin every file to the
+vendor engine. Engine selection still follows each file's content root, with
+the launcher-owned engine used only when the sibling engine is absent.
 
 ## Tests and maintenance
 

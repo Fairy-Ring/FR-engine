@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const FILE_TYPES = ['rs2', 'constant', 'obj', 'npc', 'loc', 'inv', 'varp', 'varbit', 'varn', 'vars', 'param', 'enum', 'struct', 'seq', 'spotanim', 'idk', 'hunt', 'mesanim', 'dbtable', 'dbrow', 'if', 'pack'];
+const SERVER_ENGINE_DIR = path.resolve(import.meta.dirname, '../..');
 
 export function findContentRoot(start: string): string | undefined {
     let dir = path.resolve(start);
@@ -16,11 +17,12 @@ export function findContentRoot(start: string): string | undefined {
     }
 }
 
-/** Resolve the worktree pair, not the engine that happens to own this server executable. */
-export function resolveEngineDir(contentRoot: string, override = process.env.RS2_ENGINE_DIR): string {
-    const engine = override ? path.resolve(contentRoot, override) : path.resolve(contentRoot, '..', 'engine');
+/** Prefer the file's worktree pair; otherwise use the engine that owns this server. */
+export function resolveEngineDir(contentRoot: string, override = process.env.RS2_ENGINE_DIR, fallback = SERVER_ENGINE_DIR): string {
+    const sibling = path.resolve(contentRoot, '..', 'engine');
+    const engine = override ? path.resolve(contentRoot, override) : fs.existsSync(path.join(sibling, 'tools', 'rs2check.ts')) ? sibling : fallback;
     if (!fs.existsSync(path.join(engine, 'tools', 'rs2check.ts'))) {
-        throw new Error(`RuneScript engine not found at ${engine}. Pair content/ with engine/, or set RS2_ENGINE_DIR.`);
+        throw new Error(`RuneScript engine not found at ${engine}. Pair content/ with engine/, install the server's engine, or set RS2_ENGINE_DIR.`);
     }
     return engine;
 }
