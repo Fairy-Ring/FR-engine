@@ -149,3 +149,128 @@ test('UTF-16 positions and CRLF are preserved in interpolation references', () =
     assert.equal(index.at(uri('unicode.rs2'), { line: 1, character: start })!.range.start.character, start);
     assert.equal(index.text(uri('unicode.rs2')), text);
 });
+
+test('all upstream static and regex config keys resolve only their positional types', () => {
+    const index = new SymbolIndex();
+    for (const kind of ['obj', 'npc', 'loc', 'inv', 'seq', 'hunt', 'param', 'dbtable', 'varp']) index.update(uri(`shared.${kind}`), '[shared]');
+    for (const kind of ['model', 'anim', 'category']) index.update(uri(`${kind}.pack`), '0=shared');
+    const cases: [string, string, (string | undefined)[]][] = [
+        ['npc', 'walkanim', ['seq', 'seq', 'seq', 'seq']],
+        ['loc', 'multivar', ['varp']],
+        ['loc', 'multiloc', [undefined, 'loc']],
+        ['npc', 'multinpc', [undefined, 'npc']],
+        ['varbit', 'basevar', ['varp']],
+        ['obj', 'certlink', ['obj']],
+        ['obj', 'certtemplate', ['obj']],
+        ['obj', 'category', ['category']],
+        ['npc', 'huntmode', ['hunt']],
+        ['dbrow', 'table', ['dbtable']],
+        ['hunt', 'check_category', ['category']],
+        ['hunt', 'check_inv', ['inv', 'obj']],
+        ['hunt', 'check_npc', ['npc']],
+        ['hunt', 'check_obj', ['obj']],
+        ['hunt', 'check_loc', ['loc']],
+        ['hunt', 'check_invparam', ['inv', 'param']],
+        ['hunt', 'extracheck_var', ['varp']],
+        ['inv', 'stock12', ['obj', undefined, undefined]],
+        ['obj', 'count2', ['obj', undefined]],
+        ['seq', 'frame31', ['anim']],
+        ['mesanim', 'len4', ['seq']],
+        ['if', 'layer', ['component']],
+        ['if', 'overlayer', ['component']],
+        ['npc', 'model3', ['model']],
+        ['loc', 'head', ['model']],
+        ['obj', 'womanwear2', ['model']],
+        ['spotanim', 'manwear1', ['model']],
+        ['if', 'womanhead1', ['model']],
+        ['idk', 'manhead2', ['model']],
+        ['if', 'activemodel', ['model']],
+        ['loc', 'runanim', ['seq']],
+        ['npc', 'attackanim', ['seq']],
+        ['if', 'activeanim', ['seq']],
+        ['spotanim', 'anim', ['seq']],
+        ['seq', 'replaceheldleft', ['obj']],
+        ['seq', 'replaceheldright', ['obj']],
+        ['loc', 'stock1', [undefined]],
+        ['inv', 'stock', [undefined]],
+        ['seq', 'len1', [undefined]],
+        ['mesanim', 'len1extra', [undefined]]
+    ];
+    for (const [extension, key, kinds] of cases) {
+        const file = uri(`keys.${extension}`);
+        const values = kinds.map(() => 'shared');
+        index.update(file, `${extension === 'if' ? '[shared]' : '[unused]'}\n[use]\n${key}=${values.join(',')}`);
+        for (let param = 0; param < kinds.length; param++) {
+            const occurrence = index.at(file, { line: 2, character: key.length + 1 + param * 7 });
+            const definitions = occurrence ? index.definitions(occurrence) : [];
+            assert.deepEqual(
+                definitions.map(d => d.kind),
+                kinds[param] ? [kinds[param]] : [],
+                `${extension} ${key} parameter ${param}`
+            );
+        }
+    }
+    index.update(uri('hidden.obj'), '[hide]');
+    index.update(uri('hidden.seq'), '[hidden]\nreplaceheldleft=hide\nreplaceheldright=hide');
+    assert.equal(index.at(uri('hidden.seq'), { line: 1, character: 16 }), undefined);
+    assert.equal(index.at(uri('hidden.seq'), { line: 2, character: 17 }), undefined);
+});
+
+test('raw_trout references include shop stock, count variants and typed database tuples', () => {
+    const index = new SymbolIndex();
+    const handlers = new Handlers(index);
+    index.update(uri('fish.obj'), '[raw_trout]\nname=Raw trout\n[trout]\ncount1=raw_trout,2');
+    index.update(uri('fish.npc'), '[raw_trout]');
+    index.update(uri('shops.inv'), '[fish_shop]\nstock1=raw_trout,10,1\nstock2=raw_trout,20,1\n// stock3=raw_trout,1,1');
+    index.update(uri('cooking.dbtable'), '[cooking]\ncolumn=uncooked,obj,INDEXED,REQUIRED\ncolumn=tuple,obj,npc,LIST\n[other]\ncolumn=uncooked,npc');
+    index.update(uri('cooking.dbrow'), '[cook_trout]\ntable=cooking\ndata=uncooked,raw_trout\ndata=tuple,raw_trout,raw_trout\n[other_trout]\ntable=other\ndata=uncooked,raw_trout');
+    index.update(uri('cook.rs2'), '[command,db_find](dbcolumn $column, obj $item)\n[proc,cook]\ndb_find(cooking:uncooked,raw_trout);');
+    const references = handlers.references(uri('fish.obj'), { line: 0, character: 2 }, false);
+    assert.deepEqual(
+        references.map(reference => [reference.uri, reference.range.start.line]),
+        [
+            [uri('cook.rs2'), 2],
+            [uri('cooking.dbrow'), 2],
+            [uri('cooking.dbrow'), 3],
+            [uri('fish.obj'), 3],
+            [uri('shops.inv'), 1],
+            [uri('shops.inv'), 2]
+        ]
+    );
+    assert.equal(handlers.references(uri('fish.npc'), { line: 0, character: 2 }, false).length, 2);
+    assert.deepEqual(handlers.definition(uri('cooking.dbrow'), { line: 2, character: 5 })[0].range.start, { line: 1, character: 7 });
+    assert.deepEqual(handlers.definition(uri('cooking.dbrow'), { line: 6, character: 5 })[0].range.start, { line: 4, character: 7 });
+    index.update(uri('cooking.dbtable'), '[cooking]\ncolumn=uncooked,npc\ncolumn=tuple,npc,npc\n[other]\ncolumn=uncooked,npc');
+    assert.equal(handlers.references(uri('fish.obj'), { line: 0, character: 2 }, false).length, 4);
+});
+
+test('param and enum values follow declared types, defaults and autoint inputs', () => {
+    const index = new SymbolIndex();
+    const handlers = new Handlers(index);
+    index.update(uri('fish.obj'), '[raw_trout]');
+    index.update(uri('fish.npc'), '[raw_trout]');
+    index.update(uri('food.param'), '[food]\ntype=obj\ndefault=raw_trout\n[text]\ntype=string\ndefault=raw_trout');
+    index.update(uri('cook.struct'), '[cook]\nparam=food,raw_trout\nparam=text,raw_trout');
+    index.update(uri('fish.enum'), '[normal]\ninputtype=npc\noutputtype=obj\nval=raw_trout,raw_trout\ndefault=raw_trout\n[auto]\ninputtype=autoint\noutputtype=obj\nval=raw_trout\ndefault=raw_trout');
+    assert.equal(handlers.references(uri('fish.obj'), { line: 0, character: 2 }, false).length, 6);
+    assert.equal(handlers.references(uri('fish.npc'), { line: 0, character: 2 }, false).length, 1);
+    assert.equal(handlers.definition(uri('cook.struct'), { line: 1, character: 7 })[0].uri, uri('food.param'));
+    assert.deepEqual(handlers.definition(uri('cook.struct'), { line: 2, character: 12 }), []);
+    index.update(uri('food.param'), '[food]\ntype=npc\ndefault=raw_trout\n[text]\ntype=string\ndefault=raw_trout');
+    assert.equal(handlers.references(uri('fish.obj'), { line: 0, character: 2 }, false).length, 4);
+    assert.equal(handlers.references(uri('fish.npc'), { line: 0, character: 2 }, false).length, 3);
+});
+
+test('interface script operations match upstream component, object and variable arguments', () => {
+    const index = new SymbolIndex();
+    const handlers = new Handlers(index);
+    index.update(uri('fish.obj'), '[shared]');
+    index.update(uri('fish.varp'), '[shared]');
+    index.update(uri('panel.if'), '[shared]\n[use]\nscript1op1=inv_count,shared,shared\nscript1op2=inv_contains,shared,shared\nscript2op1=pushvar,shared\nscript2op2=testbit,shared,0\nscript2op3=push_varbit,shared');
+    for (const line of [2, 3]) {
+        const text = index.lines(uri('panel.if'))![line];
+        assert.equal(handlers.definition(uri('panel.if'), { line, character: text.indexOf('shared') })[0].uri, uri('panel.if'));
+        assert.equal(handlers.definition(uri('panel.if'), { line, character: text.lastIndexOf('shared') })[0].uri, uri('fish.obj'));
+    }
+    assert.equal(handlers.references(uri('fish.varp'), { line: 0, character: 2 }, false).length, 3);
+});

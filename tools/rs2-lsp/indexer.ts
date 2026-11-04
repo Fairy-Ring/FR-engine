@@ -1,7 +1,8 @@
 /**
  * Matching and two-pass indexing adapted from LostCityRS/RuneScriptLanguage@d965f1e:
  * matchingEngine.ts, prevCharMatcher.ts, parametersMatcher.ts, triggerMatcher.ts,
- * identifierFactory.ts and identifierCache.ts. Copyright (c) 2023-2026 Lost City.
+ * identifierFactory.ts, identifierCache.ts, configKeys.ts, configMatcher.ts and
+ * postProcessors.ts. Copyright (c) 2023-2026 Lost City.
  * MIT: LICENSE.RuneScriptLanguage. No VS Code API is used.
  */
 import path from 'node:path';
@@ -38,12 +39,16 @@ interface IndexedFile {
     occurrences: Occurrence[];
 }
 
-const aliases: Record<string, string> = { namedobj: 'obj', writeinv: 'inv', overlayinterface: 'interface', idkit: 'idk', var: 'varp', softtimer: 'softtimer', weakqueue: 'weakqueue', strongqueue: 'strongqueue' };
+const aliases: Record<string, string> = { namedobj: 'obj', writeinv: 'inv', overlayinterface: 'interface', idkit: 'idk', ob2: 'model', frame: 'anim', var: 'varp', softtimer: 'softtimer', weakqueue: 'weakqueue', strongqueue: 'strongqueue' };
 const prefixKinds: Record<string, string[]> = { '~': ['proc'], '@': ['label'], '^': ['constant'], '%': ['varp', 'varbit', 'varn', 'vars'] };
 const primitiveTypes = new Set(['int', 'string', 'boolean', 'coord', 'char', 'player_uid', 'npc_uid', 'intarray', 'stringarray']);
-// The straightforward config-key subset of upstream resource/configKeys.ts.
+// Positional parameter types from upstream resource/configKeys.ts, plus engine keys.
 const configTypes: Record<string, string[]> = {
-    basevar: ['varp'],
+    walkanim: ['seq', 'seq', 'seq', 'seq'],
+    multivar: ['var'],
+    multiloc: ['int', 'loc'],
+    multinpc: ['int', 'npc'],
+    basevar: ['var'],
     certlink: ['obj'],
     certtemplate: ['obj'],
     wearpos: [],
@@ -55,18 +60,63 @@ const configTypes: Record<string, string[]> = {
     seq: ['seq'],
     anim: ['seq'],
     readyanim: ['seq'],
-    walkanim: ['seq'],
-    model: ['model'],
-    head: ['model'],
+    model: ['ob2'],
+    head: ['ob2'],
     table: ['dbtable'],
     param: ['param'],
-    multi: ['varbit', 'varp'],
+    data: ['dbcolumn'],
+    huntmode: ['hunt'],
+    check_category: ['category'],
+    check_inv: ['inv', 'namedobj'],
+    check_npc: ['npc'],
+    check_obj: ['obj'],
+    check_loc: ['loc'],
+    check_invparam: ['inv', 'param'],
+    extracheck_var: ['var'],
+    multi: ['var'],
     varp: ['varp'],
     varbit: ['varbit'],
     hunt: ['hunt'],
     mesanim: ['mesanim']
 };
-const configKinds = new Set(['obj', 'npc', 'loc', 'inv', 'seq', 'spotanim', 'idk', 'varp', 'varbit', 'varn', 'vars', 'param', 'enum', 'struct', 'hunt', 'mesanim', 'dbtable', 'dbrow', 'component', 'interface', 'category', 'synth', 'midi', 'model']);
+const regexConfigTypes: { regex: RegExp; files: string[]; params: string[]; ignore?: string[] }[] = [
+    { regex: /stock\d+/, files: ['inv'], params: ['obj', 'int', 'int'] },
+    { regex: /count\d+/, files: ['obj'], params: ['obj', 'int'] },
+    { regex: /frame\d+/, files: ['seq'], params: ['frame'] },
+    { regex: /^len\d+$/, files: ['mesanim'], params: ['seq'] },
+    { regex: /^(layer|overlayer)$/, files: ['if'], params: ['component'] },
+    { regex: /(model|head|womanwear|manwear|womanhead|manhead|activemodel)\d*/, files: ['npc', 'loc', 'obj', 'spotanim', 'if', 'idk'], params: ['ob2'] },
+    { regex: /\w*anim\w*/, files: ['loc', 'npc', 'if', 'spotanim'], params: ['seq'] },
+    { regex: /replaceheldleft|replaceheldright/, files: ['seq'], params: ['obj'], ignore: ['hide'] }
+];
+const configKinds = new Set([
+    'obj',
+    'npc',
+    'loc',
+    'inv',
+    'seq',
+    'spotanim',
+    'idk',
+    'varp',
+    'varbit',
+    'varn',
+    'vars',
+    'param',
+    'enum',
+    'struct',
+    'hunt',
+    'mesanim',
+    'dbtable',
+    'dbcolumn',
+    'dbrow',
+    'component',
+    'interface',
+    'category',
+    'synth',
+    'midi',
+    'model',
+    'anim'
+]);
 const keyFor = (kind: string, name: string) => `${aliases[kind] ?? kind}:${name}`;
 const locationKey = (location: Location) => `${location.uri}:${location.range.start.line}:${location.range.start.character}:${location.range.end.character}`;
 const tokenRange = (line: number, word: ParsedWord) => Range.create(line, word.start, line, word.end + 1);
@@ -92,7 +142,7 @@ function parseFile(uri: string, text: string): IndexedFile {
     const file: IndexedFile = { uri, text, extension, lines, words, declarations: [], occurrences: [] };
     let block: Declaration | undefined;
     const add = (name: string, kind: string, line: number, start: number, end: number, packed = false) => {
-        if (block) block.bodyRange.end = { line, character: 0 };
+        if (block && kind !== 'dbcolumn') block.bodyRange.end = { line, character: 0 };
         const declaration: Declaration = {
             key: keyFor(kind, name),
             name,
@@ -107,7 +157,8 @@ function parseFile(uri: string, text: string): IndexedFile {
             packed
         };
         file.declarations.push(declaration);
-        block = declaration;
+        if (kind !== 'dbcolumn') block = declaration;
+        return declaration;
     };
     for (let line = 0; line < lines.length; line++) {
         const source = lines[line];
@@ -147,9 +198,25 @@ function parseFile(uri: string, text: string): IndexedFile {
                 add(qualified, kind, line, start, start + name.length);
             } else if (block) {
                 const property = /^\s*(\w+)\s*=\s*(.*?)\s*$/.exec(source);
-                if (property && first.value === property[1]) block.properties.set(property[1], property[2].replace(/\s*\/\/.*$/, ''));
+                if (property && first.value === property[1]) {
+                    const value = property[2].replace(/\s*\/\/.*$/, '');
+                    block.properties.set(property[1], value);
+                    if (extension === 'dbtable' && property[1] === 'column') {
+                        const column = tokens.find(word => word.configKey === 'column' && word.paramIndex === 0);
+                        const [name, ...types] = value.split(',').map(part => part.trim());
+                        if (column?.value === name) {
+                            const declaration = add(`${block.name}:${name}`, 'dbcolumn', line, column.start, column.end + 1);
+                            declaration.bodyRange.end = { line, character: source.length };
+                            declaration.params = types.filter(type => !['LIST', 'INDEXED', 'REQUIRED'].includes(type));
+                        }
+                    }
+                }
             }
         }
+    }
+    for (const declaration of file.declarations) {
+        if (extension === 'param') declaration.params = [declaration.properties.get('type') ?? 'int'];
+        if (extension === 'enum') declaration.params = [declaration.properties.get('inputtype') ?? '', declaration.properties.get('outputtype') ?? ''];
     }
     return file;
 }
@@ -202,13 +269,49 @@ export class SymbolIndex {
         return this.declarations.get(keys[0])?.[0];
     }
 
-    private typedKeys(name: string, type: string, file: IndexedFile): string[] {
+    private typedKeys(name: string, type: string, file: IndexedFile, block?: Declaration): string[] {
         type = aliases[type] ?? type;
         if (primitiveTypes.has(type)) return [];
         if (type === 'component' && !name.includes(':')) name = `${path.basename(fileURLToPath(file.uri), '.if')}:${name}`;
+        if (type === 'dbcolumn' && !name.includes(':')) {
+            const table = block?.properties.get('table');
+            if (!table) return [];
+            name = `${table}:${name}`;
+        }
         if (type === 'varp') return this.candidates(name, ['varp', 'varbit', 'varn', 'vars']);
         if (type === 'queue' || type === 'weakqueue' || type === 'strongqueue' || type === 'timer' || type === 'softtimer') return this.candidates(name, [`trigger:${type}`]);
         return this.candidates(name, [type]);
+    }
+
+    private configType(file: IndexedFile, line: number, word: ParsedWord, block?: Declaration): string | undefined {
+        const key = word.configKey!;
+        const index = word.paramIndex;
+        if (index === undefined) return undefined;
+        if (file.extension === 'enum') {
+            if (key === 'val') return block?.params[index + (block.params[0] === 'autoint' ? 1 : 0)];
+            if (key === 'default' && index === 0) return block?.params[1];
+        }
+        if (file.extension === 'param' && key === 'default' && index === 0) return block?.params[0];
+        if (file.extension === 'if' && /^script\d+op\d+$/.test(key)) {
+            const opcode = file.words
+                .get(line)
+                ?.find(token => token.configKey === key && token.paramIndex === 0)
+                ?.value.toLowerCase();
+            if (opcode === 'inv_count' || opcode === 'inv_contains') return ['int', 'component', 'obj'][index];
+            if (['pushvar', 'testbit', 'push_varbit'].includes(opcode ?? '') && index === 1) return 'var';
+            return undefined;
+        }
+        if ((key === 'param' || key === 'data') && index > 0) {
+            const first = file.words.get(line)?.find(token => token.configKey === key && token.paramIndex === 0);
+            if (!first) return undefined;
+            const keys = this.typedKeys(first.value, key === 'param' ? 'param' : 'dbcolumn', file, block);
+            const declarations = keys.flatMap(key => this.declarations.get(key) ?? []);
+            return declarations.length === 1 ? declarations[0].params[index - 1] : undefined;
+        }
+        const direct = configTypes[key];
+        if (direct) return direct[index];
+        const matched = regexConfigTypes.find(entry => entry.files.includes(file.extension) && entry.regex.test(key));
+        return matched?.ignore?.includes(word.value) ? undefined : matched?.params[index];
     }
 
     private resolveWord(file: IndexedFile, line: number, word: ParsedWord, block?: Declaration): string[] {
@@ -221,12 +324,8 @@ export class SymbolIndex {
         if (file.extension !== 'rs2') {
             if (!word.configKey || word.index === 0) return [];
             if (['name', 'desc', 'text', 'activetext', 'op1', 'op2', 'op3', 'op4', 'op5', 'type', 'inputtype', 'outputtype'].includes(word.configKey)) return [];
-            if (file.extension === 'enum' && ['val', 'default'].includes(word.configKey)) {
-                const type = block?.properties.get(word.configKey === 'val' && word.paramIndex === 0 ? 'inputtype' : 'outputtype');
-                return type ? this.typedKeys(word.value, type, file) : [];
-            }
-            const kinds = configTypes[word.configKey];
-            return kinds ? this.candidates(word.value, kinds) : [];
+            const type = this.configType(file, line, word, block);
+            return type ? this.typedKeys(word.value, type, file, block) : [];
         }
         if (word.value === 'true' || word.value === 'false' || word.value === 'null' || /^\d/.test(word.value)) return [];
         const command = this.candidates(word.value, ['command']);
@@ -242,10 +341,10 @@ export class SymbolIndex {
             return command;
         if (this.dialect.types.has(word.value.replace(/^def_/, ''))) return [];
         if (word.paramIndex !== undefined && word.callName) {
-            if (word.callName === 'return' && block?.returns[word.paramIndex]) return this.typedKeys(word.value, block.returns[word.paramIndex], file);
+            if (word.callName === 'return' && block?.returns[word.paramIndex]) return this.typedKeys(word.value, block.returns[word.paramIndex], file, block);
             const callable = this.callDeclaration(file, line, word);
             const type = callable?.params[word.paramIndex];
-            if (type) return this.typedKeys(word.value, type, file);
+            if (type) return this.typedKeys(word.value, type, file, block);
         }
         // Upstream resolves a bare label argument only when the identifier namespace is unique.
         const keys = this.candidates(word.value).filter(key => configKinds.has(this.declarations.get(key)![0].kind) || key.startsWith('label:') || key.startsWith('trigger:'));
@@ -289,7 +388,7 @@ export class SymbolIndex {
             for (let line = 0; line < file.lines.length; line++) {
                 const declaration = file.declarations.find(d => d.range.start.line === line);
                 if (declaration) {
-                    block = declaration;
+                    if (declaration.kind !== 'dbcolumn') block = declaration;
                     if (this.declarations.get(declaration.key)?.includes(declaration)) add(declaration.range, [declaration.key], true);
                     // Trigger headers bind a config target as well as declaring the exact [type,name] script.
                     const trigger = declaration.kind.slice('trigger:'.length);

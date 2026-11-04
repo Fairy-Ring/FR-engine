@@ -60,7 +60,7 @@ const SEVERITY: Record<string, Severity> = { ERROR: 'error', SYNTAX_ERROR: 'erro
 
 // The default diagnostics handler of @lostcityrs/runescript prints `${name}:${line}:${column}: ${type}: ${message}`,
 // then the source line and a caret line, each prefixed with `    > `, and calls process.exit(1) if any diagnostic was an error.
-const HEADER = /^(.+?):(\d+):(\d+): (ERROR|SYNTAX_ERROR|WARNING|INFO|HINT|NOTE): (.*)$/;
+const HEADER = /^(.+?):(\d+):(\d+): (ERROR|SYNTAX_ERROR|WARNING|INFO|HINT|NOTE): (.*)$/s;
 const CONTEXT_PREFIX = '    > ';
 
 export function parseCompilerOutput(lines: string[]): { diagnostics: Diagnostic[]; unparsed: string[] } {

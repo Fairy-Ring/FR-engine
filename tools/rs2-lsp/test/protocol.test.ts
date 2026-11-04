@@ -132,10 +132,14 @@ test('stdio handlers, unsaved diagnostics, newest edit and shutdown work on real
     const diagnostics = await client.request<{ items: Diagnostic[] }>('textDocument/diagnostic', { textDocument: { uri } });
     assert(diagnostics.items.some(d => d.range.start.line === 62 && /lsp_unknown_command/.test(d.message)));
     assert.equal(diagnostics.items.find(d => /lsp_unknown_command/.test(d.message))!.range.start.character, 'mes("\u{1D400}"); '.length);
+    const unclosed = original.replace('mes("You cut a branch from the Dramen tree.");', 'mes("You cut a branch from the Dramen tree.);');
+    client.notify('textDocument/didChange', { textDocument: { uri, version: 3 }, contentChanges: [{ text: unclosed }] });
+    const lexerErrors = await client.request<{ items: Diagnostic[] }>('textDocument/diagnostic', { textDocument: { uri } });
+    assert(lexerErrors.items.some(d => d.code === 'parse' && /token recognition error/.test(d.message)));
     // Two edits arrive while checking. Only the newest document can be published or returned.
-    client.notify('textDocument/didChange', { textDocument: { uri, version: 3 }, contentChanges: [{ text: bad.replace('lsp_unknown_command', 'lsp_obsolete_error') }] });
+    client.notify('textDocument/didChange', { textDocument: { uri, version: 4 }, contentChanges: [{ text: bad.replace('lsp_unknown_command', 'lsp_obsolete_error') }] });
     const waiting = client.request<{ items: Diagnostic[] }>('textDocument/diagnostic', { textDocument: { uri } });
-    client.notify('textDocument/didChange', { textDocument: { uri, version: 4 }, contentChanges: [{ text: original }] });
+    client.notify('textDocument/didChange', { textDocument: { uri, version: 5 }, contentChanges: [{ text: original }] });
     assert.deepEqual((await waiting).items, []);
     client.notify('textDocument/didClose', { textDocument: { uri } });
     const clean = await client.request<{ items: Diagnostic[] }>('textDocument/diagnostic', { textDocument: { uri } });

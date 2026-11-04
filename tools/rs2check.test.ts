@@ -52,6 +52,17 @@ import { checkContent, formatDiagnostic, matchesOnly, parseCompilerOutput, type 
     assert.equal(text(diagnostics[4], '/c', false), "scripts/d.rs2:1:5: error: from a macro\nscripts/d.macro:7:2: note: expanded from macro 'call'");
 }
 
+// A lexer diagnostic is one console.log call even when its message contains a newline.
+{
+    const message = "token recognition error at: '\"unfinished\n'";
+    const { diagnostics, unparsed } = parseCompilerOutput([`/c/scripts/string.rs2:2:5: SYNTAX_ERROR: ${message}`, '    > mes("unfinished', '    >     ^', "/c/scripts/string.rs2:2:1: NOTE: expanded from macro 'line\nbreak'"]);
+    assert.deepEqual(unparsed, []);
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0].message, message);
+    assert.deepEqual(diagnostics[0].context, ['mes("unfinished', '    ^']);
+    assert.equal(diagnostics[0].notes[0].message, "expanded from macro 'line\nbreak'");
+}
+
 // ---- --only globs ----
 {
     assert.ok(matchesOnly('/c/scripts/quests/z/a.rs2', '/c', ['scripts/quests/**']));
@@ -116,6 +127,14 @@ try {
 
     // a syntax error is reported at the token after the missing `;`, and hides later stages
     assert.deepEqual(errors(tree({ 'scripts/test.rs2': '[opnpc1,test_npc]\nmes("a")\nmes("b");\nmess("c");\n' })), [['scripts/test.rs2', 3, 1, 'SYNTAX_ERROR', "missing ';' at 'mes' []"]]);
+
+    // The compiler emits the lexer error as one log string containing an embedded newline.
+    {
+        const result = checkContent(tree({ 'scripts/test.rs2': '[opnpc1,test_npc]\nmes("unfinished);\n' }));
+        assert.equal(result.internalError, null);
+        assert.deepEqual(result.unparsed, []);
+        assert(result.diagnostics.some(d => d.kind === 'SYNTAX_ERROR' && /token recognition error/.test(d.message)));
+    }
 
     // a command declared in engine.rs2 that the engine has no opcode for: the compiler throws at the end instead of reporting
     const noOpcode = { 'scripts/engine.rs2': `${ENGINE_RS2}[command,not_an_opcode]()\n`, 'scripts/test.rs2': '[opnpc1,test_npc]\nnot_an_opcode();\n' };

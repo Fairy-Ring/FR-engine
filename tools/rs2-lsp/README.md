@@ -52,10 +52,19 @@ adapter, not just the server executable. A missing engine is an error.
 
 Config navigation covers `.constant`, `.obj`, `.npc`, `.loc`, `.inv`, `.varp`,
 `.varbit`, `.varn`, `.vars`, `.param`, `.enum`, `.struct`, `.seq`, `.spotanim`,
-`.idk`, `.hunt`, `.mesanim`, `.dbtable`, `.dbrow`, `.if` and `.pack` files. Config
-matching uses the straightforward upstream key/type mappings; it is not a second
-config compiler. Plain text properties and comments are not symbol references.
-Names without a usable type are resolved only when their namespace is unique.
+`.idk`, `.hunt`, `.mesanim`, `.dbtable`, `.dbrow`, `.if` and `.pack` files. It ports
+every static and regex entry from upstream `resource/configKeys.ts`: multi-target
+and hunt/check keys, positional `walkanim`, shop `stockN`, obj `countN`, sequence
+`frameN`/`replaceheld*`, message `lenN`, interface layers, models and animations.
+`param` values use the parameter's declared type. Database `data` values use
+the row's table and the column's tuple types; columns are navigable declarations.
+Enum values/defaults, `autoint` inputs, parameter defaults and interface script
+operations follow upstream's typed matching. Model/frame references use
+`model.pack`/`anim.pack` fallbacks; this server does not open binary assets.
+There are no omitted entries from that upstream key registry. This is not a
+second config compiler: plain text properties, primitive values and comments
+are not symbol references. A missing or ambiguous type declaration does not
+invent a reference. Untyped RuneScript names resolve only in a unique namespace.
 
 ## Compiler boundary
 
