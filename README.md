@@ -75,6 +75,8 @@ Open the management/setup UI (Lost City default often `http://localhost:8898/set
 | Content developers | `npm start` — watch scripts/configs, repack |
 | Engine developers | `npm run dev` — same + restart on engine changes |
 
+**Check scripts without packing.** `npx tsx tools/rs2check.ts --content ../content` runs only the RuneScript compiler and prints `path:line:col: severity: message` (exit 1 on errors; `--only <glob>` narrows the report, `--json` gives machine output). It reads the content tree and writes nothing: no pack, no `script.dat`, nothing under `data/`, so it is safe next to a running engine. Its symbol tables come from the config sources instead of the pack. `npx tsx tools/rs2check-verify.ts` diffs them against the real build's tables after a change to `tools/pack/`. It does not run the rest of `npm run build` (config value checks, interfaces, maps).
+
 ### Common issues
 
 * `'"java"' is not recognized...` — Java not installed (some pack steps may need it).  
