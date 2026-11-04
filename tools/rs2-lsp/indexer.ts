@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Range, type Position, type Location } from 'vscode-languageserver/node.js';
-import { tokenize, type ParsedWord } from './tokenizer.js';
+import { forEachTokenizedLine, type ParsedWord } from './tokenizer.js';
 import type { CommandAccess, Dialect } from './project.js';
 
 export interface Declaration {
@@ -33,10 +33,33 @@ interface IndexedFile {
     uri: string;
     text: string;
     extension: string;
-    lines: string[];
-    words: Map<number, ParsedWord[]>;
+    lineStarts: Uint32Array;
     declarations: Declaration[];
-    occurrences: Occurrence[];
+    references?: CompactReferences;
+    referenceFileId: number;
+}
+interface CompactReferences {
+    /** Per occurrence: line, start, exclusive end. */
+    positions: Uint32Array;
+    declarationFlags: Uint8Array;
+    /** Occurrence i's symbol IDs are keyIds[keyOffsets[i]..keyOffsets[i + 1]]. */
+    keyOffsets: Uint32Array;
+    keyIds: Uint32Array;
+}
+
+class ReferencePostings {
+    values = new Uint32Array(2);
+    length = 0;
+
+    add(fileId: number, occurrenceIndex: number): void {
+        if (this.length + 2 > this.values.length) {
+            const values = new Uint32Array(this.values.length * 2);
+            values.set(this.values);
+            this.values = values;
+        }
+        this.values[this.length++] = fileId;
+        this.values[this.length++] = occurrenceIndex;
+    }
 }
 
 const aliases: Record<string, string> = { namedobj: 'obj', writeinv: 'inv', overlayinterface: 'interface', idkit: 'idk', ob2: 'model', frame: 'anim', var: 'varp', softtimer: 'softtimer', weakqueue: 'weakqueue', strongqueue: 'strongqueue' };
@@ -119,7 +142,24 @@ const configKinds = new Set([
 ]);
 const keyFor = (kind: string, name: string) => `${aliases[kind] ?? kind}:${name}`;
 const locationKey = (location: Location) => `${location.uri}:${location.range.start.line}:${location.range.start.character}:${location.range.end.character}`;
-const tokenRange = (line: number, word: ParsedWord) => Range.create(line, word.start, line, word.end + 1);
+function makeLineStarts(text: string): Uint32Array {
+    let count = 1;
+    for (let index = 0; index < text.length; index++) if (text.charCodeAt(index) === 10) count++;
+    const starts = new Uint32Array(count);
+    let line = 1;
+    for (let index = 0; index < text.length; index++) {
+        if (text.charCodeAt(index) === 10) starts[line++] = index + 1;
+    }
+    return starts;
+}
+
+function lineText(text: string, starts: Uint32Array, line: number): string {
+    const start = starts[line];
+    const hasNewline = line + 1 < starts.length;
+    let end = hasNewline ? starts[line + 1] - 1 : text.length;
+    if (hasNewline && end > start && text.charCodeAt(end - 1) === 13) end--;
+    return text.slice(start, end);
+}
 
 function signature(text: string): { params: string[]; returns: string[] } {
     const parts = [...text.matchAll(/\(([^)]*)\)/g)].map(match => match[1]);
@@ -138,21 +178,23 @@ function signature(text: string): { params: string[]; returns: string[] } {
 function parseFile(uri: string, text: string): IndexedFile {
     const filename = fileURLToPath(uri);
     const extension = path.extname(filename).slice(1);
-    const { lines, words } = tokenize(text, extension !== 'rs2');
-    const file: IndexedFile = { uri, text, extension, lines, words, declarations: [], occurrences: [] };
+    const starts = makeLineStarts(text);
+    const file: IndexedFile = { uri, text, extension, lineStarts: starts, declarations: [], referenceFileId: -1 };
+    const lastLine = lineText(text, starts, starts.length - 1);
     let block: Declaration | undefined;
     const add = (name: string, kind: string, line: number, start: number, end: number, packed = false) => {
         if (block && kind !== 'dbcolumn') block.bodyRange.end = { line, character: 0 };
+        const source = lineText(text, starts, line);
         const declaration: Declaration = {
             key: keyFor(kind, name),
             name,
             kind,
             uri,
             range: Range.create(line, start, line, end),
-            bodyRange: Range.create(line, 0, lines.length - 1, lines.at(-1)!.length),
-            text: lines[line],
-            info: /^\s*\/\/\s*(?:info|desc):\s*(.*)/.exec(lines[line - 1] ?? '')?.[1],
-            ...signature(lines[line]),
+            bodyRange: Range.create(line, 0, starts.length - 1, lastLine.length),
+            text: source,
+            info: /^\s*\/\/\s*(?:info|desc):\s*(.*)/.exec(line > 0 ? lineText(text, starts, line - 1) : '')?.[1],
+            ...signature(source),
             properties: new Map(),
             packed
         };
@@ -160,12 +202,20 @@ function parseFile(uri: string, text: string): IndexedFile {
         if (kind !== 'dbcolumn') block = declaration;
         return declaration;
     };
-    for (let line = 0; line < lines.length; line++) {
-        const source = lines[line];
-        const tokens = words.get(line) ?? [];
+    const visitLine = (line: number, source: string, tokens: ParsedWord[]) => {
+        if (extension === 'pack') {
+            const entry = /^\s*\d+=(.+?)\s*$/.exec(source);
+            if (entry) {
+                const name = entry[1];
+                const kind = path.basename(filename, '.pack');
+                // script.pack has no trigger namespace. Source headers own script identity.
+                if (kind !== 'script') add(name, kind, line, source.indexOf('=') + 1, source.indexOf('=') + 1 + name.length, true);
+            }
+            return;
+        }
         // A comment or string containing a header must not manufacture a declaration.
         const first = tokens.find(word => !word.inString);
-        if (!first) continue;
+        if (!first) return;
         if (extension === 'rs2') {
             const header = /^\s*\[\s*(\w+)\s*,\s*([^\]]+)\]/.exec(source);
             if (header && first.value === header[1] && first.start === source.indexOf(header[1])) {
@@ -179,14 +229,6 @@ function parseFile(uri: string, text: string): IndexedFile {
             if (constant && first.value === constant[1]) {
                 const start = source.indexOf(constant[1]);
                 add(constant[1], 'constant', line, start, start + constant[1].length);
-            }
-        } else if (extension === 'pack') {
-            const entry = /^\s*\d+=(.+?)\s*$/.exec(source);
-            if (entry) {
-                const name = entry[1];
-                const kind = path.basename(filename, '.pack');
-                // script.pack has no trigger namespace. Source headers own script identity.
-                if (kind !== 'script') add(name, kind, line, source.indexOf('=') + 1, source.indexOf('=') + 1 + name.length, true);
             }
         } else {
             const header = /^\s*\[([^\]]+)\]/.exec(source);
@@ -213,6 +255,11 @@ function parseFile(uri: string, text: string): IndexedFile {
                 }
             }
         }
+    };
+    if (extension === 'pack') {
+        for (let line = 0; line < starts.length; line++) visitLine(line, lineText(text, starts, line), []);
+    } else {
+        forEachTokenizedLine(text, extension !== 'rs2', visitLine);
     }
     for (const declaration of file.declarations) {
         if (extension === 'param') declaration.params = [declaration.properties.get('type') ?? 'int'];
@@ -223,9 +270,12 @@ function parseFile(uri: string, text: string): IndexedFile {
 
 export class SymbolIndex {
     private readonly files = new Map<string, IndexedFile>();
-    private readonly declarations = new Map<string, Declaration[]>();
-    private readonly names = new Map<string, Set<string>>();
-    private readonly references = new Map<string, Occurrence[]>();
+    private readonly declarations = new Map<number, Declaration[]>();
+    private readonly names = new Map<string, Set<number>>();
+    private readonly keyIds = new Map<string, number>();
+    private readonly keyStrings: string[] = [];
+    private readonly references = new Map<number, ReferencePostings>();
+    private readonly referenceFiles: IndexedFile[] = [];
     private dirty = true;
     readonly dialect: Dialect;
 
@@ -248,28 +298,43 @@ export class SymbolIndex {
         return this.files.get(uri)?.text;
     }
     lines(uri: string): readonly string[] | undefined {
-        return this.files.get(uri)?.lines;
+        const text = this.files.get(uri)?.text;
+        return text === undefined ? undefined : text.split(/\r?\n/);
     }
     fileUris(): string[] {
         return [...this.files.keys()];
     }
 
-    private candidates(name: string, kinds?: string[]): string[] {
-        const keys = kinds ? kinds.map(kind => keyFor(kind, name)) : [...(this.names.get(name) ?? [])];
-        return keys.filter(key => this.declarations.has(key));
+    private internKey(key: string): number {
+        const found = this.keyIds.get(key);
+        if (found !== undefined) return found;
+        const id = this.keyStrings.length;
+        this.keyIds.set(key, id);
+        this.keyStrings.push(key);
+        return id;
     }
 
-    private callDeclaration(file: IndexedFile, line: number, word: ParsedWord): Declaration | undefined {
+    private candidates(name: string, kinds?: string[]): number[] {
+        if (!kinds) return [...(this.names.get(name) ?? [])];
+        const keys: number[] = [];
+        for (const kind of kinds) {
+            const id = this.keyIds.get(keyFor(kind, name));
+            if (id !== undefined && this.declarations.has(id)) keys.push(id);
+        }
+        return keys;
+    }
+
+    private callDeclaration(word: ParsedWord, words: ParsedWord[], source: string): Declaration | undefined {
         if (!word.callName) return undefined;
-        const call = file.words.get(line)?.[word.callNameIndex ?? -1];
-        const prefix = call?.value === word.callName ? file.lines[line][call.start - 1] : '';
+        const call = words[word.callNameIndex ?? -1];
+        const prefix = call?.value === word.callName ? source[call.start - 1] : '';
         const kinds = prefixKinds[prefix] ?? ['command', 'proc', 'label'];
         const keys = this.candidates(word.callName, kinds);
         if (keys.length !== 1) return undefined;
         return this.declarations.get(keys[0])?.[0];
     }
 
-    private typedKeys(name: string, type: string, file: IndexedFile, block?: Declaration): string[] {
+    private typedKeys(name: string, type: string, file: IndexedFile, block?: Declaration): number[] {
         type = aliases[type] ?? type;
         if (primitiveTypes.has(type)) return [];
         if (type === 'component' && !name.includes(':')) name = `${path.basename(fileURLToPath(file.uri), '.if')}:${name}`;
@@ -283,7 +348,7 @@ export class SymbolIndex {
         return this.candidates(name, [type]);
     }
 
-    private configType(file: IndexedFile, line: number, word: ParsedWord, block?: Declaration): string | undefined {
+    private configType(file: IndexedFile, word: ParsedWord, words: ParsedWord[], block?: Declaration): string | undefined {
         const key = word.configKey!;
         const index = word.paramIndex;
         if (index === undefined) return undefined;
@@ -293,19 +358,16 @@ export class SymbolIndex {
         }
         if (file.extension === 'param' && key === 'default' && index === 0) return block?.params[0];
         if (file.extension === 'if' && /^script\d+op\d+$/.test(key)) {
-            const opcode = file.words
-                .get(line)
-                ?.find(token => token.configKey === key && token.paramIndex === 0)
-                ?.value.toLowerCase();
+            const opcode = words.find(token => token.configKey === key && token.paramIndex === 0)?.value.toLowerCase();
             if (opcode === 'inv_count' || opcode === 'inv_contains') return ['int', 'component', 'obj'][index];
             if (['pushvar', 'testbit', 'push_varbit'].includes(opcode ?? '') && index === 1) return 'var';
             return undefined;
         }
         if ((key === 'param' || key === 'data') && index > 0) {
-            const first = file.words.get(line)?.find(token => token.configKey === key && token.paramIndex === 0);
+            const first = words.find(token => token.configKey === key && token.paramIndex === 0);
             if (!first) return undefined;
             const keys = this.typedKeys(first.value, key === 'param' ? 'param' : 'dbcolumn', file, block);
-            const declarations = keys.flatMap(key => this.declarations.get(key) ?? []);
+            const declarations = keys.flatMap(keyId => this.declarations.get(keyId) ?? []);
             return declarations.length === 1 ? declarations[0].params[index - 1] : undefined;
         }
         const direct = configTypes[key];
@@ -314,9 +376,8 @@ export class SymbolIndex {
         return matched?.ignore?.includes(word.value) ? undefined : matched?.params[index];
     }
 
-    private resolveWord(file: IndexedFile, line: number, word: ParsedWord, block?: Declaration): string[] {
+    private resolveWord(file: IndexedFile, word: ParsedWord, words: ParsedWord[], source: string, block?: Declaration): number[] {
         if (word.inString) return [];
-        const source = file.lines[line];
         const prefix = source[word.start - 1];
         if (prefix === '$') return [];
         if (prefixKinds[prefix]) return this.candidates(word.value, prefixKinds[prefix]);
@@ -324,7 +385,7 @@ export class SymbolIndex {
         if (file.extension !== 'rs2') {
             if (!word.configKey || word.index === 0) return [];
             if (['name', 'desc', 'text', 'activetext', 'op1', 'op2', 'op3', 'op4', 'op5', 'type', 'inputtype', 'outputtype'].includes(word.configKey)) return [];
-            const type = this.configType(file, line, word, block);
+            const type = this.configType(file, word, words, block);
             return type ? this.typedKeys(word.value, type, file, block) : [];
         }
         if (word.value === 'true' || word.value === 'false' || word.value === 'null' || /^\d/.test(word.value)) return [];
@@ -342,91 +403,216 @@ export class SymbolIndex {
         if (this.dialect.types.has(word.value.replace(/^def_/, ''))) return [];
         if (word.paramIndex !== undefined && word.callName) {
             if (word.callName === 'return' && block?.returns[word.paramIndex]) return this.typedKeys(word.value, block.returns[word.paramIndex], file, block);
-            const callable = this.callDeclaration(file, line, word);
+            const callable = this.callDeclaration(word, words, source);
             const type = callable?.params[word.paramIndex];
             if (type) return this.typedKeys(word.value, type, file, block);
         }
         // Upstream resolves a bare label argument only when the identifier namespace is unique.
-        const keys = this.candidates(word.value).filter(key => configKinds.has(this.declarations.get(key)![0].kind) || key.startsWith('label:') || key.startsWith('trigger:'));
+        const keys = this.candidates(word.value).filter(id => {
+            const key = this.keyStrings[id]!;
+            const kind = this.declarations.get(id)![0].kind;
+            return configKinds.has(kind) || key.startsWith('label:') || key.startsWith('trigger:');
+        });
         return keys.length === 1 ? keys : [];
     }
 
-    /** Declarations first, then references. A changed signature can affect every caller. */
+    /** Declarations are linked first; a changed signature invalidates every lazy reference scan. */
     private link(): void {
         if (!this.dirty) return;
         this.declarations.clear();
         this.names.clear();
+        this.keyIds.clear();
+        this.keyStrings.length = 0;
         this.references.clear();
+        this.referenceFiles.length = 0;
         for (const file of this.files.values()) {
+            file.references = undefined;
+            file.referenceFileId = this.referenceFiles.length;
+            this.referenceFiles.push(file);
             for (const declaration of file.declarations) {
-                const found = this.declarations.get(declaration.key) ?? [];
+                const keyId = this.internKey(declaration.key);
+                declaration.key = this.keyStrings[keyId]!;
+                const found = this.declarations.get(keyId) ?? [];
                 found.push(declaration);
-                this.declarations.set(declaration.key, found);
-                const names = this.names.get(declaration.name) ?? new Set<string>();
-                names.add(declaration.key);
+                this.declarations.set(keyId, found);
+                const names = this.names.get(declaration.name) ?? new Set<number>();
+                names.add(keyId);
                 this.names.set(declaration.name, names);
             }
         }
         // Config source wins over pack ids. Keep pack-only names navigable as a fallback.
-        for (const [key, declarations] of this.declarations) {
-            const source = declarations.filter(d => !d.packed);
-            if (source.length) this.declarations.set(key, source);
-        }
-        for (const file of this.files.values()) {
-            file.occurrences = [];
-            let block: Declaration | undefined;
-            let declarationIndex = 0;
-            const add = (range: Range, keys: string[], declaration: boolean) => {
-                if (!keys.length) return;
-                const occurrence = { uri: file.uri, range, keys, declaration };
-                file.occurrences.push(occurrence);
-                for (const key of keys) {
-                    const refs = this.references.get(key) ?? [];
-                    refs.push(occurrence);
-                    this.references.set(key, refs);
-                }
-            };
-            for (let line = 0; line < file.lines.length; line++) {
-                // parseFile emits declarations in source order; scan them once, not once per line.
-                while (declarationIndex < file.declarations.length && file.declarations[declarationIndex].range.start.line < line) declarationIndex++;
-                const nextDeclaration = file.declarations[declarationIndex];
-                const declaration = nextDeclaration?.range.start.line === line ? nextDeclaration : undefined;
-                if (declaration) {
-                    if (declaration.kind !== 'dbcolumn') block = declaration;
-                    if (this.declarations.get(declaration.key)?.includes(declaration)) add(declaration.range, [declaration.key], true);
-                    // Trigger headers bind a config target as well as declaring the exact [type,name] script.
-                    const trigger = declaration.kind.slice('trigger:'.length);
-                    const targetType = /loc/.test(trigger) ? 'loc' : /npc/.test(trigger) ? 'npc' : /obj|held/.test(trigger) ? 'obj' : /button/.test(trigger) ? 'component' : undefined;
-                    if (declaration.kind.startsWith('trigger:') && targetType) add(declaration.range, this.candidates(declaration.name, [targetType]), false);
-                }
-                for (const word of file.words.get(line) ?? []) {
-                    if (declaration && word.start >= declaration.range.start.character && word.end < declaration.range.end.character) continue;
-                    // Headers contain type/local declaration words, not references outside the target.
-                    if (declaration && file.extension === 'rs2') continue;
-                    add(tokenRange(line, word), this.resolveWord(file, line, word, block), false);
-                }
+        for (const declarations of this.declarations.values()) {
+            let hasSource = false;
+            for (const declaration of declarations) if (!declaration.packed) hasSource = true;
+            if (hasSource) {
+                let count = 0;
+                for (const declaration of declarations) if (!declaration.packed) declarations[count++] = declaration;
+                declarations.length = count;
             }
         }
         this.dirty = false;
     }
 
+    private addReference(keyId: number, fileId: number, occurrenceIndex: number): void {
+        let postings = this.references.get(keyId);
+        if (!postings) {
+            postings = new ReferencePostings();
+            this.references.set(keyId, postings);
+        }
+        postings.add(fileId, occurrenceIndex);
+    }
+
+    private ensureFileReferences(file: IndexedFile): CompactReferences {
+        if (file.references) return file.references;
+        const positions: number[] = [];
+        const declarationFlags: number[] = [];
+        const keyOffsets: number[] = [0];
+        const keyIds: number[] = [];
+        const add = (line: number, start: number, end: number, keys: number[], declaration: boolean) => {
+            if (!keys.length) return;
+            const occurrenceIndex = declarationFlags.length;
+            positions.push(line, start, end);
+            declarationFlags.push(declaration ? 1 : 0);
+            for (const keyId of keys) {
+                keyIds.push(keyId);
+                this.addReference(keyId, file.referenceFileId, occurrenceIndex);
+            }
+            keyOffsets.push(keyIds.length);
+        };
+        let block: Declaration | undefined;
+        let declarationIndex = 0;
+        const visitLine = (line: number, source: string, words: ParsedWord[]) => {
+            // parseFile emits declarations in source order; scan them once, not once per line.
+            while (declarationIndex < file.declarations.length && file.declarations[declarationIndex].range.start.line < line) declarationIndex++;
+            const nextDeclaration = file.declarations[declarationIndex];
+            const declaration = nextDeclaration?.range.start.line === line ? nextDeclaration : undefined;
+            if (declaration) {
+                if (declaration.kind !== 'dbcolumn') block = declaration;
+                const declarationKeyId = this.keyIds.get(declaration.key)!;
+                if (this.declarations.get(declarationKeyId)?.includes(declaration)) add(line, declaration.range.start.character, declaration.range.end.character, [declarationKeyId], true);
+                // Trigger headers bind a config target as well as declaring the exact [type,name] script.
+                const trigger = declaration.kind.slice('trigger:'.length);
+                const targetType = /loc/.test(trigger) ? 'loc' : /npc/.test(trigger) ? 'npc' : /obj|held/.test(trigger) ? 'obj' : /button/.test(trigger) ? 'component' : undefined;
+                if (declaration.kind.startsWith('trigger:') && targetType) {
+                    add(line, declaration.range.start.character, declaration.range.end.character, this.candidates(declaration.name, [targetType]), false);
+                }
+            }
+            for (const word of words) {
+                if (declaration && word.start >= declaration.range.start.character && word.end < declaration.range.end.character) continue;
+                // Headers contain type/local declaration words, not references outside the target.
+                if (declaration && file.extension === 'rs2') continue;
+                add(line, word.start, word.end + 1, this.resolveWord(file, word, words, source, block), false);
+            }
+        };
+        if (file.extension === 'pack') {
+            for (let line = 0; line < file.lineStarts.length; line++) visitLine(line, lineText(file.text, file.lineStarts, line), []);
+        } else {
+            forEachTokenizedLine(file.text, file.extension !== 'rs2', visitLine);
+        }
+        const references: CompactReferences = {
+            positions: Uint32Array.from(positions),
+            declarationFlags: Uint8Array.from(declarationFlags),
+            keyOffsets: Uint32Array.from(keyOffsets),
+            keyIds: Uint32Array.from(keyIds)
+        };
+        file.references = references;
+        return references;
+    }
+
+    private occurrence(file: IndexedFile, references: CompactReferences, occurrenceIndex: number): Occurrence {
+        const positionOffset = occurrenceIndex * 3;
+        const keyStart = references.keyOffsets[occurrenceIndex]!;
+        const keyEnd = references.keyOffsets[occurrenceIndex + 1]!;
+        const keys = new Array<string>(keyEnd - keyStart);
+        for (let index = keyStart; index < keyEnd; index++) keys[index - keyStart] = this.keyStrings[references.keyIds[index]!]!;
+        const line = references.positions[positionOffset]!;
+        const start = references.positions[positionOffset + 1]!;
+        const end = references.positions[positionOffset + 2]!;
+        return {
+            uri: file.uri,
+            range: Range.create(line, start, line, end),
+            keys,
+            declaration: references.declarationFlags[occurrenceIndex] !== 0
+        };
+    }
+
+    private declarationAt(file: IndexedFile, position: Position): Occurrence | undefined {
+        const source = lineText(file.text, file.lineStarts, position.line);
+        let low = 0;
+        let high = file.declarations.length;
+        while (low < high) {
+            const middle = (low + high) >>> 1;
+            if (file.declarations[middle].range.start.line < position.line) low = middle + 1;
+            else high = middle;
+        }
+        for (let index = low; index < file.declarations.length && file.declarations[index].range.start.line === position.line; index++) {
+            const declaration = file.declarations[index];
+            const keyId = this.keyIds.get(declaration.key);
+            if (keyId === undefined || !this.declarations.get(keyId)?.includes(declaration)) continue;
+            const start = declaration.range.start.character;
+            const end = declaration.range.end.character;
+            if ((position.character >= start && position.character < end) || (position.character + 1 === start && /[~@^%]/.test(source[position.character] ?? ''))) {
+                return { uri: file.uri, range: declaration.range, keys: [declaration.key], declaration: true };
+            }
+        }
+        return undefined;
+    }
+
     at(uri: string, position: Position): Occurrence | undefined {
         this.link();
-        const occurrences = this.files.get(uri)?.occurrences.filter(o => o.range.start.line === position.line) ?? [];
-        return (
-            occurrences.find(o => position.character >= o.range.start.character && position.character < o.range.end.character) ??
-            occurrences.find(o => position.character === o.range.end.character) ??
-            occurrences.find(o => position.character + 1 === o.range.start.character && /[~@^%]/.test(this.files.get(uri)!.lines[position.line][position.character] ?? ''))
-        );
+        const file = this.files.get(uri);
+        if (!file || position.line < 0 || position.line >= file.lineStarts.length) return undefined;
+        const declaration = this.declarationAt(file, position);
+        if (declaration) return declaration;
+        const references = this.ensureFileReferences(file);
+        const count = references.declarationFlags.length;
+        let low = 0;
+        let high = count;
+        while (low < high) {
+            const middle = (low + high) >>> 1;
+            if (references.positions[middle * 3]! < position.line) low = middle + 1;
+            else high = middle;
+        }
+        let endMatch = -1;
+        let prefixMatch = -1;
+        const source = lineText(file.text, file.lineStarts, position.line);
+        for (let index = low; index < count && references.positions[index * 3] === position.line; index++) {
+            const start = references.positions[index * 3 + 1]!;
+            const end = references.positions[index * 3 + 2]!;
+            if (position.character >= start && position.character < end) return this.occurrence(file, references, index);
+            if (endMatch < 0 && position.character === end) endMatch = index;
+            if (prefixMatch < 0 && position.character + 1 === start && /[~@^%]/.test(source[position.character] ?? '')) {
+                prefixMatch = index;
+            }
+        }
+        const match = endMatch >= 0 ? endMatch : prefixMatch;
+        return match < 0 ? undefined : this.occurrence(file, references, match);
     }
     definitions(occurrence: Occurrence): Declaration[] {
         this.link();
-        return occurrence.keys.flatMap(key => this.declarations.get(key) ?? []);
+        return occurrence.keys.flatMap(key => {
+            const keyId = this.keyIds.get(key);
+            return keyId === undefined ? [] : (this.declarations.get(keyId) ?? []);
+        });
     }
     referencesTo(occurrence: Occurrence, includeDeclaration = true): Occurrence[] {
         this.link();
-        const locations = occurrence.keys.flatMap(key => this.references.get(key) ?? []).filter(o => includeDeclaration || !o.declaration);
-        return [...new Map(locations.map(o => [locationKey(o), o])).values()].sort((a, b) => a.uri.localeCompare(b.uri) || a.range.start.line - b.range.start.line || a.range.start.character - b.range.start.character);
+        for (const file of this.files.values()) this.ensureFileReferences(file);
+        const locations = new Map<string, Occurrence>();
+        for (const key of occurrence.keys) {
+            const keyId = this.keyIds.get(key);
+            const postings = keyId === undefined ? undefined : this.references.get(keyId);
+            if (!postings) continue;
+            for (let offset = 0; offset < postings.length; offset += 2) {
+                const file = this.referenceFiles[postings.values[offset]!]!;
+                const references = file.references!;
+                const occurrenceIndex = postings.values[offset + 1]!;
+                if (!includeDeclaration && references.declarationFlags[occurrenceIndex]) continue;
+                const item = this.occurrence(file, references, occurrenceIndex);
+                locations.set(locationKey(item), item);
+            }
+        }
+        return [...locations.values()].sort((a, b) => a.uri.localeCompare(b.uri) || a.range.start.line - b.range.start.line || a.range.start.character - b.range.start.character);
     }
     symbols(uri?: string, query = ''): Declaration[] {
         this.link();

@@ -61,8 +61,8 @@ directory produces the same root warning, never a fallback.
   declarations, invalid identifiers and same-namespace collisions are rejected.
   Prefixes, strings and comments are not renamed. Embedded RuneScript string
   interpolation is indexed.
-- Incremental per-file tokenization and workspace reference relinking, open
-  buffers, watched-file notifications, and multiple content roots.
+- Per-file declaration updates, lazy reference indexing, open buffers,
+  watched-file notifications, and multiple content roots.
 
 Config navigation covers `.constant`, `.obj`, `.npc`, `.loc`, `.inv`, `.varp`,
 `.varbit`, `.varn`, `.vars`, `.param`, `.enum`, `.struct`, `.seq`, `.spotanim`,
@@ -112,6 +112,32 @@ every declaration for every source line, including large config and pack files.
 Source overlays exist only within the worker. Filesystem functions are restored
 even if compilation throws. Compiler console output goes to stderr. Stdout is
 reserved for LSP frames.
+
+## Memory and project lifetime
+
+The server keeps at most one content project resident, including its compiler
+worker. Each request holds a lease until its operation finishes.
+When another root needs a slot, the server evicts the least-recently-used idle
+project and waits for its worker to stop before loading the replacement.
+Requests wait if every resident project is busy. No request uses an index
+that eviction can dispose underneath it.
+The single-project budget bounds the real compiler's memory as well as the
+index. Switching roots rebuilds that root instead of retaining another full
+compiler session; registered roots are not forgotten.
+
+An evicted root remains registered. A later request rebuilds its index and
+worker from current disk contents and every still-open document buffer.
+Unsaved diagnostics and navigation therefore survive eviction. Workspace
+symbol queries visit all registered roots without retaining them all at once.
+File-watch and document-close notifications do not reload an evicted root.
+Background diagnostics run only while a project is resident.
+
+Index storage does not retain full tokenizer objects per source word.
+The parser streams each file, and reference bodies are indexed on demand.
+Persistent reference locations use compact numeric storage rather than copied
+URI/range objects. Pack files supply declarations, not reference bodies.
+Source changes invalidate dependent lazy references. No larger V8 heap is
+required or configured.
 
 ## omp configuration
 
@@ -185,6 +211,15 @@ content corpus, compiler-worker checks with unsaved buffers, and a framed stdio
 client. The paired content must have a clean `rs2check` baseline. No engine or
 browser is started. `lint` and `format:check` use the engine's existing tools.
 The LSP's dependencies remain separate from the engine's compiler dependency.
+
+The six-root regression copies the real source corpus into private fixtures.
+It measures the main heap after GC and the OS process RSS high-water mark
+through a test-only Node IPC preload; worker memory is included in RSS.
+The bounds are a 512 MiB retained main-heap increase, 3 GiB peak process RSS
+(including the full compiler worker), and at most one compiler worker.
+It also tests parallel navigation, worker teardown, workspace symbols, and
+unsaved-buffer restoration after eviction. The preload does not add a server
+RPC or change heap-size flags.
 
 The tokenizer, trie and matching/indexing logic are ported from
 [LostCityRS/RuneScriptLanguage](https://github.com/LostCityRS/RuneScriptLanguage)

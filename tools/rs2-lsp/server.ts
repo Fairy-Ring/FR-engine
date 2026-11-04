@@ -13,6 +13,8 @@ import {
     TextDocumentSyncKind,
     WorkDoneProgress,
     type Diagnostic,
+    type DocumentDiagnosticReport,
+    type SymbolInformation,
     type InitializeParams
 } from 'vscode-languageserver/node.js';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -22,10 +24,16 @@ import { lspDiagnostic } from './diagnostics.js';
 import { Handlers } from './handlers.js';
 import { SymbolIndex } from './indexer.js';
 import { findContentRoot, resolveEngineDir, sourceFiles } from './project.js';
+import { ProjectCache } from './project-cache.js';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
-const projects = new Map<string, Promise<Project>>();
+const residentProjectLimit = 1;
+const projects = new ProjectCache(
+    (root, signal) => Project.create(root, signal),
+    residentProjectLimit,
+    root => connection.console.info(`RuneScript ${root}: evicted idle project; compiler worker stopped (resident limit ${residentProjectLimit})`)
+);
 const roots = new Set<string>();
 let supportsProgress = false;
 let initialized = false;
@@ -55,6 +63,7 @@ class Project {
     private running?: Promise<void>;
     private timer?: NodeJS.Timeout;
     private disposed = false;
+    private closing?: Promise<void>;
 
     private constructor(
         readonly root: string,
@@ -74,25 +83,35 @@ class Project {
             }
         );
     }
-    static async create(root: string): Promise<Project> {
+    static async create(root: string, signal: AbortSignal): Promise<Project> {
         const done = await progress(`Loading RuneScript: ${path.basename(path.dirname(root))}`);
         let current: Project | undefined;
+        const stop = () => {
+            void current?.dispose().catch(error => connection.console.error(String(error)));
+        };
+        signal.addEventListener('abort', stop, { once: true });
         try {
+            signal.throwIfAborted();
             current = new Project(root, resolveEngineDir(root));
             const index = new SymbolIndex(await current.checker.dialect);
             for (const file of sourceFiles(root)) index.update(pathToFileURL(file).href, fs.readFileSync(file, 'utf8'));
             current.indexState = index;
+            // Evicted roots retain editor buffers in TextDocuments, not old indexes or workers.
+            for (const document of documents.all()) {
+                if (findContentRoot(fileURLToPath(document.uri)) === root) current.update(document.uri, document.getText());
+            }
             connection.console.info(`RuneScript ${root}: ${index.fileUris().length} indexed files; engine ${current.engine}`);
             current.schedule(0);
             return current;
         } catch (error) {
-            if (current && error instanceof EngineCompatibilityError) {
+            if (current && !signal.aborted && error instanceof EngineCompatibilityError) {
                 current.warnIncompatible(error);
                 return current;
             }
             await current?.dispose();
             throw error;
         } finally {
+            signal.removeEventListener('abort', stop);
             done();
         }
     }
@@ -127,8 +146,9 @@ class Project {
     update(uri: string, text?: string): void {
         if (this.compatibilityWarning) return;
         const file = fileURLToPath(uri);
-        if (text !== undefined) this.index.update(uri, text);
-        else if (fs.existsSync(file) && fs.statSync(file).isFile()) this.index.update(uri, fs.readFileSync(file, 'utf8'));
+        if (text !== undefined) {
+            if (this.index.text(uri) !== text) this.index.update(uri, text);
+        } else if (fs.existsSync(file) && fs.statSync(file).isFile()) this.index.update(uri, fs.readFileSync(file, 'utf8'));
         else this.index.remove(uri);
         this.changed.set(file, text === undefined ? { path: file } : { path: file, text });
         this.revision++;
@@ -140,7 +160,9 @@ class Project {
         clearTimeout(this.timer);
         this.timer = setTimeout(() => {
             this.timer = undefined;
-            void this.flush().catch(error => connection.console.error(String(error)));
+            void this.flush().catch(error => {
+                if (!this.disposed) connection.console.error(String(error));
+            });
         }, delay);
     }
     async flush(): Promise<void> {
@@ -151,6 +173,7 @@ class Project {
         }
         if (this.running) {
             await this.running;
+            if (this.disposed) throw new Error('RuneScript project is disposed');
             if (this.needsCheck) await this.flush();
             return;
         }
@@ -158,6 +181,7 @@ class Project {
         this.running = this.runChecks();
         try {
             await this.running;
+            if (this.disposed) throw new Error('RuneScript project is disposed');
         } finally {
             this.running = undefined;
         }
@@ -204,29 +228,26 @@ class Project {
             }
         }
     }
-    async dispose(): Promise<void> {
+    dispose(): Promise<void> {
+        return (this.closing ??= this.release());
+    }
+    private async release(): Promise<void> {
         this.disposed = true;
         clearTimeout(this.timer);
         await this.checker.dispose();
         await this.running;
+        this.indexState = undefined;
+        this.handlerState = undefined;
+        this.diagnostics.clear();
+        this.changed.clear();
     }
 }
 
-function project(root: string): Promise<Project> {
-    let loading = projects.get(root);
-    if (!loading) {
-        loading = Project.create(root);
-        projects.set(root, loading);
-        loading.catch(() => {
-            projects.delete(root);
-        });
-    }
-    return loading;
-}
-async function forUri(uri: string): Promise<Project> {
+function contentRoot(uri: string): string {
     const root = findContentRoot(fileURLToPath(uri));
     if (!root) throw new ResponseError(ErrorCodes.InvalidParams, `No content root with scripts/engine.rs2 for ${uri}`);
-    return project(root);
+    roots.add(root);
+    return root;
 }
 function rememberRoot(uri: string): void {
     const root = findContentRoot(fileURLToPath(uri));
@@ -259,30 +280,26 @@ connection.onInitialize((params: InitializeParams) => {
 });
 connection.onInitialized(() => {
     initialized = true;
-    for (const root of roots) void project(root).catch(error => connection.window.showErrorMessage(String(error)));
+    for (const root of roots) void projects.use(root, () => {}).catch(error => connection.window.showErrorMessage(String(error)));
 });
 connection.onNotification(DidChangeWorkspaceFoldersNotification.type, async ({ event }) => {
     for (const folder of event.added) {
         rememberRoot(folder.uri);
         const root = findContentRoot(fileURLToPath(folder.uri));
-        if (root) await project(root);
+        if (root) await projects.use(root, () => {});
     }
     for (const folder of event.removed) {
         const root = findContentRoot(fileURLToPath(folder.uri));
         if (!root) continue;
         roots.delete(root);
-        const pending = projects.get(root);
-        if (pending) {
-            projects.delete(root);
-            await (await pending).dispose();
-        }
+        await projects.remove(root);
     }
 });
 
 documents.onDidChangeContent(async event => {
     if (!initialized || shuttingDown) return;
     try {
-        (await forUri(event.document.uri)).update(event.document.uri, event.document.getText());
+        await projects.use(contentRoot(event.document.uri), current => current.update(event.document.uri, event.document.getText()));
     } catch (error) {
         connection.window.showErrorMessage(String(error));
     }
@@ -291,7 +308,7 @@ documents.onDidSave(async event => {
     if (shuttingDown) return;
     // A save keeps the open buffer authoritative until didClose.
     try {
-        (await forUri(event.document.uri)).update(event.document.uri, event.document.getText());
+        await projects.use(contentRoot(event.document.uri), current => current.update(event.document.uri, event.document.getText()));
     } catch (error) {
         connection.window.showErrorMessage(String(error));
     }
@@ -299,7 +316,8 @@ documents.onDidSave(async event => {
 documents.onDidClose(async event => {
     if (shuttingDown) return;
     try {
-        (await forUri(event.document.uri)).update(event.document.uri);
+        const root = findContentRoot(fileURLToPath(event.document.uri));
+        if (root) await projects.useIfPresent(root, current => current.update(event.document.uri));
     } catch (error) {
         connection.console.error(String(error));
     }
@@ -308,7 +326,7 @@ connection.onDidChangeWatchedFiles(async event => {
     for (const change of event.changes) {
         if (documents.get(change.uri)) continue;
         const root = findContentRoot(fileURLToPath(change.uri));
-        if (root) (await project(root)).update(change.uri);
+        if (root) await projects.useIfPresent(root, current => current.update(change.uri));
     }
 });
 
@@ -317,37 +335,38 @@ function reconcileDocument(current: Project, uri: string): void {
     const open = documents.get(uri);
     if (open && !current.compatibilityWarning && current.index.text(uri) !== open.getText()) current.update(uri, open.getText());
 }
-async function handlers(uri: string): Promise<Handlers> {
-    const current = await forUri(uri);
-    reconcileDocument(current, uri);
-    return current.handlers;
+function useDocument<R>(uri: string, action: (current: Project) => R | Promise<R>): Promise<R> {
+    return projects.use(contentRoot(uri), current => {
+        reconcileDocument(current, uri);
+        return action(current);
+    });
 }
-connection.onDefinition(async params => (await handlers(params.textDocument.uri)).definition(params.textDocument.uri, params.position));
-connection.onReferences(async params => (await handlers(params.textDocument.uri)).references(params.textDocument.uri, params.position, params.context.includeDeclaration));
-connection.onHover(async params => (await handlers(params.textDocument.uri)).hover(params.textDocument.uri, params.position));
-connection.onDocumentSymbol(async params => (await handlers(params.textDocument.uri)).documentSymbols(params.textDocument.uri));
+connection.onDefinition(params => useDocument(params.textDocument.uri, current => current.handlers.definition(params.textDocument.uri, params.position)));
+connection.onReferences(params => useDocument(params.textDocument.uri, current => current.handlers.references(params.textDocument.uri, params.position, params.context.includeDeclaration)));
+connection.onHover(params => useDocument(params.textDocument.uri, current => current.handlers.hover(params.textDocument.uri, params.position)));
+connection.onDocumentSymbol(params => useDocument(params.textDocument.uri, current => current.handlers.documentSymbols(params.textDocument.uri)));
 connection.onWorkspaceSymbol(async params => {
-    const loaded = await Promise.all([...new Set([...roots, ...projects.keys()])].map(project));
-    return loaded.flatMap(current => (current.compatibilityWarning ? [] : current.handlers.workspaceSymbols(params.query)));
+    const found: SymbolInformation[] = [];
+    // Do not retain every Project in a Promise.all result or exceed the residency cap.
+    for (const root of new Set([...roots, ...projects.keys()])) {
+        found.push(...(await projects.use(root, current => (current.compatibilityWarning ? [] : current.handlers.workspaceSymbols(params.query)))));
+    }
+    return found;
 });
-connection.onPrepareRename(async params => (await handlers(params.textDocument.uri)).prepareRename(params.textDocument.uri, params.position));
-connection.onRenameRequest(async params => (await handlers(params.textDocument.uri)).rename(params.textDocument.uri, params.position, params.newName));
-connection.languages.diagnostics.on(async params => {
-    const current = await forUri(params.textDocument.uri);
-    reconcileDocument(current, params.textDocument.uri);
-    await current.flush();
-    if (current.compatibilityWarning) return { kind: DocumentDiagnosticReportKind.Full, items: [current.compatibilityWarning] };
-    if (current.failure) throw new ResponseError(-32803, current.failure.message);
-    return { kind: DocumentDiagnosticReportKind.Full, items: current.diagnostics.get(params.textDocument.uri) ?? [] };
-});
+connection.onPrepareRename(params => useDocument(params.textDocument.uri, current => current.handlers.prepareRename(params.textDocument.uri, params.position)));
+connection.onRenameRequest(params => useDocument(params.textDocument.uri, current => current.handlers.rename(params.textDocument.uri, params.position, params.newName)));
+connection.languages.diagnostics.on(params =>
+    useDocument(params.textDocument.uri, async (current): Promise<DocumentDiagnosticReport> => {
+        await current.flush();
+        if (current.compatibilityWarning) return { kind: DocumentDiagnosticReportKind.Full, items: [current.compatibilityWarning] };
+        if (current.failure) throw new ResponseError(-32803, current.failure.message);
+        return { kind: DocumentDiagnosticReportKind.Full, items: current.diagnostics.get(params.textDocument.uri) ?? [] };
+    })
+);
 connection.onShutdown(async () => {
     shuttingDown = true;
-    await Promise.all(
-        [...projects.values()].map(async pending => {
-            await (await pending).dispose();
-        })
-    );
-    projects.clear();
+    await projects.close();
+    roots.clear();
 });
 
 documents.listen(connection);

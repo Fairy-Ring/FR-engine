@@ -9,6 +9,11 @@ interface RpcMessage {
     error?: { code: number; message: string };
 }
 
+interface ClientOptions {
+    nodeArgs?: string[];
+    ipc?: boolean;
+}
+
 export class LspClient {
     readonly child: ChildProcessWithoutNullStreams;
     readonly notifications: RpcMessage[] = [];
@@ -19,8 +24,12 @@ export class LspClient {
     private readonly exited = Promise.withResolvers<void>();
     private stopped = false;
 
-    constructor(cwd: string, env: NodeJS.ProcessEnv = process.env) {
-        this.child = spawn(process.execPath, [fileURLToPath(new URL('../launcher.mjs', import.meta.url)), '--stdio'], { cwd, env });
+    constructor(cwd: string, env: NodeJS.ProcessEnv = process.env, options: ClientOptions = {}) {
+        const args = [...(options.nodeArgs ?? []), fileURLToPath(new URL('../launcher.mjs', import.meta.url)), '--stdio'];
+        const child = options.ipc ? spawn(process.execPath, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }) : spawn(process.execPath, args, { cwd, env });
+        // Node's IPC overload does not express the three explicitly piped streams.
+        if (!child.stdin || !child.stdout || !child.stderr) throw new Error('LSP client requires piped stdin, stdout and stderr');
+        this.child = child as ChildProcessWithoutNullStreams;
         this.child.stderr.on('data', chunk => {
             this.stderr += chunk.toString();
         });

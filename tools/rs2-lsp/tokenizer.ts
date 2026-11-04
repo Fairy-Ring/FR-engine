@@ -42,8 +42,6 @@ export interface OperatorToken {
     parenDepth: number;
 }
 
-type Range = { start: number; end: number };
-
 type ParserState = {
     fileKey: string | undefined;
     isConfig: boolean;
@@ -61,10 +59,6 @@ type ParserState = {
 
 type LineParseStateResult = {
     words: ParsedWord[];
-    operators: OperatorToken[];
-    stringRanges: Range[];
-    interpRanges: Range[];
-    blockCommentRanges: Range[];
     nextState: ParserState;
 };
 
@@ -85,37 +79,51 @@ function getDefaultState(fileKey?: string, isConfig = false): ParserState {
     };
 }
 
-/** File-local parser state, rather than the extension's process-global active editor cache. */
-export function tokenize(text: string, isConfig = false): { lines: string[]; words: Map<number, ParsedWord[]> } {
-    const lines = text.split(/\r?\n/);
-    const words = new Map<number, ParsedWord[]>();
+/** Visit each line with temporary token output; callers need not retain a token map. */
+export function forEachTokenizedLine(text: string, isConfig: boolean, visit: (line: number, source: string, words: ParsedWord[]) => void): void {
     const exceptions = new Trie();
-    for (const line of lines) {
+    forEachSourceLine(text, line => {
         for (const match of line.matchAll(/\[([^\]]+)\]/g)) {
             const name = match[1].split(',').at(-1)!.trim();
             if (!/^(?:\.\w+|\w+:\w+|\w+)$/.test(name)) {
                 exceptions.insert(name);
             }
         }
-    }
+    });
     let state = getDefaultState(undefined, isConfig);
-    for (let line = 0; line < lines.length; line++) {
-        const parsed = parseLineWithState(lines[line], line, state, exceptions);
-        words.set(line, parsed.words);
+    forEachSourceLine(text, (source, line) => {
+        const parsed = parseLineWithState(source, line, state, exceptions);
+        visit(line, source, parsed.words);
         state = parsed.nextState;
+    });
+}
+
+function forEachSourceLine(text: string, visit: (source: string, line: number) => void): void {
+    let start = 0;
+    let line = 0;
+    for (;;) {
+        const newline = text.indexOf('\n', start);
+        let end = newline < 0 ? text.length : newline;
+        if (newline >= 0 && end > start && text.charCodeAt(end - 1) === 13) end--;
+        visit(text.slice(start, end), line++);
+        if (newline < 0) return;
+        start = newline + 1;
     }
+}
+
+/** File-local parser state, rather than the extension's process-global active editor cache. */
+export function tokenize(text: string, isConfig = false): { lines: string[]; words: Map<number, ParsedWord[]> } {
+    const lines = text.split(/\r?\n/);
+    const words = new Map<number, ParsedWord[]>();
+    forEachTokenizedLine(text, isConfig, (line, _source, parsedWords) => words.set(line, parsedWords));
     return { lines, words };
 }
 
 function parseLineWithState(lineText: string, _lineNum: number, startState: ParserState, exceptions: Trie): LineParseStateResult {
     if (lineText.startsWith('text=') || lineText.startsWith('activetext=')) {
-        return { words: [], operators: [], stringRanges: [], interpRanges: [], blockCommentRanges: [], nextState: cloneParserState(startState) };
+        return { words: [], nextState: cloneParserState(startState) };
     }
     const words: ParsedWord[] = [];
-    const operators: OperatorToken[] = [];
-    const stringRanges: Range[] = [];
-    const interpRanges: Range[] = [];
-    const blockCommentRanges: Range[] = [];
     const nextState = cloneParserState(startState);
 
     let parenDepth = nextState.parenDepth;
@@ -140,14 +148,11 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
     let configParamIndex = 0;
     let inConfigValue = false;
 
-    let stringStart: number | undefined = nextState.inString ? 0 : undefined;
     let stringWordStart: number | undefined;
     let stringWordCallName: string | undefined;
     let stringWordCallNameIndex: number | undefined;
     let stringWordParamIndex: number | undefined;
     let stringHadInterpolation = false;
-    const interpStartStack: number[] = [];
-    let blockStart: number | undefined = nextState.inBlockComment ? 0 : undefined;
 
     const finalizeWord = (endIndex: number) => {
         if (wordStart < 0 || endIndex < wordStart) {
@@ -186,9 +191,6 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
 
     const isWordChar = (ch: string) => /[A-Za-z0-9_+\-.]/.test(ch);
     const canStartWord = (ch: string, next: string) => /[A-Za-z0-9_]/.test(ch) || ((ch === '.' || ch === '+') && /[A-Za-z0-9_]/.test(next));
-    const addOperator = (op: string, index: number) => {
-        operators.push({ token: op, index, parenDepth });
-    };
 
     for (let i = 0; i < lineText.length; i++) {
         const ch = lineText[i]!;
@@ -196,9 +198,6 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
 
         if (nextState.inBlockComment) {
             if (ch === '*' && next === '/') {
-                const end = i + 1;
-                blockCommentRanges.push({ start: blockStart ?? 0, end });
-                blockStart = undefined;
                 nextState.inBlockComment = false;
                 i++;
             }
@@ -213,29 +212,18 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
         if (!nextState.inString && ch === '/' && next === '*') {
             finalizeWord(i - 1);
             nextState.inBlockComment = true;
-            blockStart = i;
             i++;
             continue;
         }
 
         if (nextState.inString && nextState.interpDepth > 0 && ch === '"') {
             nextState.inInterpolationString = !nextState.inInterpolationString;
-            if (nextState.inInterpolationString) {
-                stringStart = i;
-            } else if (stringStart !== undefined) {
-                stringRanges.push({ start: stringStart, end: i });
-                stringStart = undefined;
-            }
             continue;
         }
 
         if (!nextState.inInterpolationString && ch === '"') {
             finalizeWord(i - 1);
             if (nextState.inString) {
-                if (stringStart !== undefined) {
-                    stringRanges.push({ start: stringStart, end: i });
-                    stringStart = undefined;
-                }
                 if (!startState.isConfig && stringWordStart !== undefined && !stringHadInterpolation) {
                     const contentStart = stringWordStart;
                     const contentEnd = i - 1;
@@ -266,7 +254,6 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
                 stringHadInterpolation = false;
             } else {
                 nextState.inString = true;
-                stringStart = i;
                 if (!startState.isConfig) {
                     stringWordStart = i + 1;
                     stringHadInterpolation = false;
@@ -287,15 +274,12 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
         if (nextState.inString && !nextState.inInterpolationString && ch === '<') {
             finalizeWord(i - 1);
             if (!startState.isConfig) stringHadInterpolation = true;
-            interpStartStack.push(i);
             nextState.interpDepth++;
             interpParenDepthStack.push(parenDepth);
             continue;
         }
         if (nextState.inString && !nextState.inInterpolationString && nextState.interpDepth > 0 && ch === '>') {
             finalizeWord(i - 1);
-            const interpStart = interpStartStack.pop();
-            if (interpStart !== undefined) interpRanges.push({ start: interpStart, end: i });
             nextState.interpDepth = Math.max(0, nextState.interpDepth - 1);
             interpParenDepthStack.pop();
             continue;
@@ -321,12 +305,10 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
         if (!startState.isConfig && (ch === '<' || ch === '>')) {
             if (next === '=') {
                 finalizeWord(i - 1);
-                addOperator(ch + next, i);
                 i++;
                 continue;
             }
             finalizeWord(i - 1);
-            addOperator(ch, i);
             continue;
         }
         if (!startState.isConfig && ch === '=') {
@@ -335,7 +317,6 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
                 continue;
             }
             finalizeWord(i - 1);
-            addOperator(ch, i);
             continue;
         }
         if (!startState.isConfig && ch === '!') {
@@ -344,7 +325,6 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
                 continue;
             }
             finalizeWord(i - 1);
-            addOperator(ch, i);
             continue;
         }
         if (!startState.isConfig && ch === '&') {
@@ -353,7 +333,6 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
                 continue;
             }
             finalizeWord(i - 1);
-            addOperator(ch, i);
             continue;
         }
         if (!startState.isConfig && ch === '|') {
@@ -362,7 +341,6 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
                 continue;
             }
             finalizeWord(i - 1);
-            addOperator(ch, i);
             continue;
         }
 
@@ -471,16 +449,9 @@ function parseLineWithState(lineText: string, _lineNum: number, startState: Pars
 
     finalizeWord(lineText.length - 1);
 
-    if (nextState.inString && stringStart !== undefined && lineText.length > 0) {
-        stringRanges.push({ start: stringStart, end: lineText.length - 1 });
-    }
-    if (nextState.inBlockComment && blockStart !== undefined && lineText.length > 0) {
-        blockCommentRanges.push({ start: blockStart, end: lineText.length - 1 });
-    }
-
     nextState.parenDepth = parenDepth;
     nextState.braceDepth = braceDepth;
-    return { words, operators, stringRanges, interpRanges, blockCommentRanges, nextState };
+    return { words, nextState };
 }
 
 function cloneParserState(state: ParserState): ParserState {

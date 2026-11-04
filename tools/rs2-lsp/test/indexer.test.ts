@@ -288,3 +288,63 @@ test('interface script operations match upstream component, object and variable 
     }
     assert.equal(handlers.references(uri('fish.varp'), { line: 0, character: 2 }, false).length, 3);
 });
+
+test('lazy compact references preserve request order and invalidate on signature, config, file update, and removal', () => {
+    const index = new SymbolIndex();
+    const object = uri('fish.obj');
+    const npc = uri('fish.npc');
+    const command = uri('commands.rs2');
+    const caller = uri('caller.rs2');
+    const parameter = uri('food.param');
+    const struct = uri('cook.struct');
+    index.update(command, '[command,lookup](obj $item)');
+    index.update(object, '[fish]');
+    index.update(npc, '[fish]');
+    index.update(parameter, '[food]\ntype=obj');
+    index.update(struct, '[cook]\nparam=food,fish');
+    index.update(caller, '[proc,use]\nlookup(fish);');
+
+    type InternalFile = { references?: { positions: Uint32Array; keyIds: Uint32Array }; words?: unknown; lines?: unknown };
+    const internals = index as unknown as { files: Map<string, InternalFile>; references: Map<number, { values: Uint32Array }> };
+    assert(index.symbols().length > 0);
+    assert.equal(internals.references.size, 0, 'symbol requests should not build reference postings');
+    assert.equal(internals.files.get(caller)!.references, undefined);
+    assert.equal('words' in internals.files.get(caller)!, false);
+    assert.equal('lines' in internals.files.get(caller)!, false);
+
+    const objectUse = index.at(caller, { line: 1, character: 8 })!;
+    assert.deepEqual(
+        index.definitions(objectUse).map(declaration => declaration.uri),
+        [object]
+    );
+    const callerReferences = internals.files.get(caller)!.references!;
+    assert(callerReferences.positions instanceof Uint32Array);
+    assert(callerReferences.keyIds instanceof Uint32Array);
+    assert.equal(index.referencesTo(objectUse, false).length, 2);
+    assert([...internals.references.values()].every(postings => postings.values instanceof Uint32Array));
+
+    index.update(command, '[command,lookup](npc $item)');
+    index.update(parameter, '[food]\ntype=npc');
+    index.symbols();
+    assert.equal(internals.references.size, 0, 'signature and config updates should discard stale postings');
+    assert([...internals.files.values()].every(file => file.references === undefined));
+    const npcUse = index.at(caller, { line: 1, character: 8 })!;
+    assert.deepEqual(
+        index.definitions(npcUse).map(declaration => declaration.uri),
+        [npc]
+    );
+    assert.deepEqual(
+        index.definitions(index.at(struct, { line: 1, character: 12 })!).map(declaration => declaration.uri),
+        [npc]
+    );
+    assert.equal(index.referencesTo(npcUse, false).length, 2);
+
+    index.update(caller, '[proc,use]\nlookup(other);');
+    index.symbols();
+    assert.equal(index.referencesTo(npcUse, false).length, 1, 'an edited file must not leave its old body reference');
+    index.remove(npc);
+    index.symbols();
+    assert.deepEqual(index.definitions(npcUse), []);
+    assert.equal(index.at(struct, { line: 1, character: 12 }), undefined);
+    assert.deepEqual(index.referencesTo(npcUse, false), []);
+});
