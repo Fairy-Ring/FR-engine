@@ -77,6 +77,14 @@ Open the management/setup UI (Lost City default often `http://localhost:8898/set
 
 **Check scripts without packing.** `npx tsx tools/rs2check.ts --content ../content` runs only the RuneScript compiler and prints `path:line:col: severity: message` (exit 1 on errors; `--only <glob>` narrows the report, `--json` gives machine output). It reads the content tree and writes nothing: no pack, no `script.dat`, nothing under `data/`, so it is safe next to a running engine. Its symbol tables come from the config sources instead of the pack. `npx tsx tools/rs2check-verify.ts` diffs them against the real build's tables after a change to `tools/pack/`. It does not run the rest of `npm run build` (config value checks, interfaces, maps).
 
+**Language server and compiler.** The engine installs the vendored Fairy Ring
+compiler fork `0.9.7-fr.1` through a repository-relative `file:` dependency.
+`npm ci` installs it without a separate compiler checkout. The packer and
+`rs2check` use its unchanged `CompileServerScript` entry point; the
+[RuneScript LSP](tools/rs2-lsp/README.md) automatically uses its
+`createCheckSession` API for per-file diagnostic ranges and cached parsing.
+Install the LSP's separate package with `npm ci` in `tools/rs2-lsp`.
+
 ### Common issues
 
 * `'"java"' is not recognized...` — Java not installed (some pack steps may need it).  

@@ -14,8 +14,11 @@ npm ci
 npm start
 ```
 
-The selected engine also needs its normal dependencies, including the compiler
-and the `rs2check` tools. The default layout is a worktree pair:
+Run `npm ci` in the selected engine first. Its repository-relative vendored
+compiler dependency installs the Fairy Ring `0.9.7-fr.1` fork, so per-file ranges
+and cached parsing are enabled by default; no override or compiler checkout is
+needed. Install this LSP package separately as above. The default layout is a
+worktree pair:
 
 ```text
 <root>/content/scripts/engine.rs2
@@ -74,15 +77,15 @@ invent a reference. Untyped RuneScript names resolve only in a unique namespace.
 end. `diagnostics.ts` converts them to 0-based UTF-16 LSP ranges; the server
 explicitly advertises UTF-16.
 
-With the installed upstream compiler, the adapter runs `rs2check.checkContent`
-for each coalesced change. This is a whole-program check; upstream reports no end
-position, so the adapter sets end equal to start. Its stage classification is
-necessarily approximate. Compiler failure or unrecognized output is a failed
-check, never an invented clean result.
+The engine's installed Fairy Ring compiler exports `createCheckSession`, which
+the adapter selects automatically. A different engine with the upstream compiler
+uses `rs2check.checkContent` for each coalesced change. That compatibility path is
+a whole-program check; upstream reports no end position, so end equals start and
+stage classification is approximate. Compiler failure or unrecognized output is
+a failed check, never an invented clean result.
 
-When the installed compiler exports `createCheckSession`, the adapter uses that
-API instead. To select a local fork explicitly, set `RS2_LSP_COMPILER` to its
-built module path or `file:` URL. Relative paths resolve from the content root.
+To select another local fork explicitly, set `RS2_LSP_COMPILER` to its built
+module path or `file:` URL. Relative paths resolve from the content root.
 An explicit override without `createCheckSession` is rejected, not silently
 replaced by the legacy checker. The adapter refreshes compiler symbol tables for
 config changes; the fork owns correct parse-cache invalidation. Semantic and
@@ -143,8 +146,8 @@ npm run format:check
 Tests use `node --test`, an in-memory index fixture, the real read-only sibling
 content corpus, compiler-worker checks with unsaved buffers, and a framed stdio
 client. The paired content must have a clean `rs2check` baseline. No engine or
-browser is started. `lint` and `format:check` use the engine's existing tools;
-this package does not change the engine's dependency manifest.
+browser is started. `lint` and `format:check` use the engine's existing tools.
+The LSP's dependencies remain separate from the engine's compiler dependency.
 
 The tokenizer, trie and matching/indexing logic are ported from
 [LostCityRS/RuneScriptLanguage](https://github.com/LostCityRS/RuneScriptLanguage)

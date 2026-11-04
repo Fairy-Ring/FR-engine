@@ -35,6 +35,14 @@ at `d965f1e725be09aab23d7a12b0fb09f86149483a` (MIT).
 Its copyright and license are retained in
 [`tools/rs2-lsp/LICENSE.RuneScriptLanguage`](tools/rs2-lsp/LICENSE.RuneScriptLanguage).
 
+The engine installs the Fairy Ring compiler fork, version `0.9.7-fr.1`, from
+`tools/vendor/lostcityrs-runescript-0.9.7-fr.1.tgz`. It derives from
+[LostCityRS/RuneScriptTS](https://github.com/LostCityRS/RuneScriptTS) at
+`c4545540015e49e21b0747099d65132c697e5a42`. The archive retains Lost City's MIT
+`LICENSE` and Joshua Filby's MIT `LICENSE.neptune`, and documents the fork.
+Its retained `@lostcityrs/runescript` name is a local dependency identity only;
+do not publish this fork under Lost City's npm scope.
+
 ## AI use
 
 This fork **uses AI** in day-to-day development. Product claims require evidence (logs, SHAs, residual labels), not model assertion.

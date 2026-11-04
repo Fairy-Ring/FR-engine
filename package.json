@@ -43,7 +43,7 @@
     "@isaacs/ttlcache": "2.1.5",
     "@jimp/js-png": "1.6.1",
     "@jimp/plugin-quantize": "1.6.1",
-    "@lostcityrs/runescript": "0.9.7",
+    "@lostcityrs/runescript": "file:tools/vendor/lostcityrs-runescript-0.9.7-fr.1.tgz",
     "bcrypt-ts": "9.0.2",
     "dotenv": "17.4.2",
     "ejs": "6.0.1",
