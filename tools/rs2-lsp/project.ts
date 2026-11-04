@@ -20,9 +20,9 @@ export function findContentRoot(start: string): string | undefined {
 /** Prefer the file's worktree pair; otherwise use the engine that owns this server. */
 export function resolveEngineDir(contentRoot: string, override = process.env.RS2_ENGINE_DIR, fallback = SERVER_ENGINE_DIR): string {
     const sibling = path.resolve(contentRoot, '..', 'engine');
-    const engine = override ? path.resolve(contentRoot, override) : fs.existsSync(path.join(sibling, 'tools', 'rs2check.ts')) ? sibling : fallback;
-    if (!fs.existsSync(path.join(engine, 'tools', 'rs2check.ts'))) {
-        throw new Error(`RuneScript engine not found at ${engine}. Pair content/ with engine/, install the server's engine, or set RS2_ENGINE_DIR.`);
+    const engine = override ? path.resolve(contentRoot, override) : fs.existsSync(sibling) ? sibling : fallback;
+    if (!fs.existsSync(engine) || !fs.statSync(engine).isDirectory()) {
+        throw new Error(`RuneScript engine directory not found at ${engine}. Pair content/ with engine/, install the server's engine, or set RS2_ENGINE_DIR.`);
     }
     return engine;
 }
@@ -57,7 +57,7 @@ export interface Dialect {
     types: Set<string>;
 }
 
-/** Load the same tables the compiler consumes. There is no second command or type list. */
+/** Run inside the selected engine's worker so transitive TypeScript aliases use that engine too. */
 export async function loadDialect(engine: string): Promise<Dialect> {
     // A content worktree can select another engine. Static imports would bind the launcher engine.
     const load = (file: string) => import(pathToFileURL(path.join(engine, file)).href);

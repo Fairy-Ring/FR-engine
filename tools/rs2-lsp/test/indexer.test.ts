@@ -127,6 +127,20 @@ test('pack entries are definition fallbacks, not duplicate source declarations',
     );
 });
 
+test('sparse packed declarations link in source order and relink after updates', () => {
+    const { index, handlers } = fixture();
+    const pack = uri('obj.pack');
+    const calls = uri('packed.rs2');
+    index.update(pack, Array.from({ length: 2048 }, (_, id) => `${id}=packed_${id}\n\n// next entry`).join('\n'));
+    index.update(calls, '[proc,packed_calls]\ninv_add(inv, packed_0, 1);\ninv_add(inv, packed_2047, 1);');
+    assert.deepEqual(handlers.definition(calls, { line: 1, character: 14 })[0].range.start, { line: 0, character: 2 });
+    assert.deepEqual(handlers.definition(calls, { line: 2, character: 14 })[0].range.start, { line: 6141, character: 5 });
+    assert.equal(handlers.references(pack, { line: 6141, character: 6 }, true).length, 2);
+    index.update(pack, '4=packed_2047\n\n9=packed_0');
+    assert.deepEqual(handlers.definition(calls, { line: 2, character: 14 })[0].range.start, { line: 0, character: 2 });
+    assert.deepEqual(handlers.definition(calls, { line: 1, character: 14 })[0].range.start, { line: 2, character: 2 });
+});
+
 test('document/workspace symbols use selection ranges and reject duplicate rename targets', () => {
     const { index, handlers } = fixture();
     const outline = handlers.documentSymbols(uri('defs.rs2'));

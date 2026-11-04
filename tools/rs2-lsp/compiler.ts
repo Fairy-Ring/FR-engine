@@ -3,6 +3,14 @@ import { syncBuiltinESMExports, createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+const CHECKER_ENGINE_DIR = path.resolve(import.meta.dirname, '../..');
+
+export class EngineCompatibilityError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'EngineCompatibilityError';
+    }
+}
 /** Compiler fork contract. Positions are 1-based, with an exclusive end. */
 export interface Rs2Diagnostic {
     file: string;
@@ -54,19 +62,27 @@ export function withSourceText<T>(overlays: ReadonlyMap<string, string>, run: ()
 
 /** This is the only module that knows about rs2check or the fork's module layout. */
 export async function createCompilerSession(contentRoot: string, engineDir: string): Promise<{ session: CheckSession; backend: string }> {
-    // Engine and compiler paths are runtime-selected by the content worktree and environment.
-    const require = createRequire(path.join(engineDir, 'package.json'));
+    // Code and compiler come from the launcher. The worker's tsconfig binds engine-source aliases to engineDir.
+    const require = createRequire(path.join(CHECKER_ENGINE_DIR, 'package.json'));
     const override = process.env.RS2_LSP_COMPILER;
     const compilerPath = override ? (override.startsWith('file:') ? override : pathToFileURL(path.resolve(contentRoot, override)).href) : pathToFileURL(require.resolve('@lostcityrs/runescript')).href;
     const compiler = (await import(compilerPath)) as { createCheckSession?: ForkFactory };
     if (override && typeof compiler.createCheckSession !== 'function') throw new Error(`RS2_LSP_COMPILER does not export createCheckSession: ${override}`);
-    const { buildSymbols } = (await import(pathToFileURL(path.join(engineDir, 'tools/rs2check-symbols.ts')).href)) as { buildSymbols(root: string): SymbolBuild };
+    let buildSymbols: (root: string) => SymbolBuild;
+    try {
+        ({ buildSymbols } = (await import(pathToFileURL(path.join(CHECKER_ENGINE_DIR, 'tools/rs2check-symbols.ts')).href)) as { buildSymbols(root: string): SymbolBuild });
+    } catch (error) {
+        throw new EngineCompatibilityError(`Cannot load engine sources at ${engineDir}: ${error instanceof Error ? error.message : String(error)}`);
+    }
     const overlays = new Map<string, string>();
     let disposed = false;
     let forkSession: CheckSession | undefined;
     const sessionSymbols: Record<string, unknown> = {};
     const factory = compiler.createCheckSession;
-    const legacy = factory ? undefined : ((await import(pathToFileURL(path.join(engineDir, 'tools/rs2check.ts')).href)) as { checkContent(root: string): LegacyResult });
+    if (!factory && fs.realpathSync(engineDir) !== fs.realpathSync(CHECKER_ENGINE_DIR)) {
+        throw new EngineCompatibilityError(`Checking engine sources at ${engineDir} requires createCheckSession in the launcher engine's compiler.`);
+    }
+    const legacy = factory ? undefined : ((await import(pathToFileURL(path.join(CHECKER_ENGINE_DIR, 'tools/rs2check.ts')).href)) as { checkContent(root: string): LegacyResult });
     return {
         backend: factory ? 'createCheckSession' : 'rs2check (whole-program; end = start)',
         session: {
@@ -93,7 +109,12 @@ export async function createCompilerSession(contentRoot: string, engineDir: stri
                             stage: d.kind === 'SYNTAX_ERROR' || d.kind === 'CONFIG' ? 'parse' : /pointer|\] required here\./.test(d.message) ? 'pointer' : 'type'
                         }));
                     }
-                    const build = buildSymbols(contentRoot);
+                    let build: SymbolBuild;
+                    try {
+                        build = buildSymbols(contentRoot);
+                    } catch (error) {
+                        throw new EngineCompatibilityError(`Cannot use engine sources at ${engineDir}: ${error instanceof Error ? error.message : String(error)}`);
+                    }
                     // The fork retains this record and rebuilds semantics against its current tables.
                     for (const key of Object.keys(sessionSymbols)) delete sessionSymbols[key];
                     Object.assign(sessionSymbols, build.symbols);

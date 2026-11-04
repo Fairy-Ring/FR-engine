@@ -375,6 +375,7 @@ export class SymbolIndex {
         for (const file of this.files.values()) {
             file.occurrences = [];
             let block: Declaration | undefined;
+            let declarationIndex = 0;
             const add = (range: Range, keys: string[], declaration: boolean) => {
                 if (!keys.length) return;
                 const occurrence = { uri: file.uri, range, keys, declaration };
@@ -386,7 +387,10 @@ export class SymbolIndex {
                 }
             };
             for (let line = 0; line < file.lines.length; line++) {
-                const declaration = file.declarations.find(d => d.range.start.line === line);
+                // parseFile emits declarations in source order; scan them once, not once per line.
+                while (declarationIndex < file.declarations.length && file.declarations[declarationIndex].range.start.line < line) declarationIndex++;
+                const nextDeclaration = file.declarations[declarationIndex];
+                const declaration = nextDeclaration?.range.start.line === line ? nextDeclaration : undefined;
                 if (declaration) {
                     if (declaration.kind !== 'dbcolumn') block = declaration;
                     if (this.declarations.get(declaration.key)?.includes(declaration)) add(declaration.range, [declaration.key], true);

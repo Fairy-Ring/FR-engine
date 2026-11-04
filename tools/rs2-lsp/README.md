@@ -14,11 +14,10 @@ npm ci
 npm start
 ```
 
-Run `npm ci` in the selected engine first. Its repository-relative vendored
-compiler dependency installs the Fairy Ring `0.9.7-fr.1` fork, so per-file ranges
-and cached parsing are enabled by default; no override or compiler checkout is
-needed. Install this LSP package separately as above. The default layout is a
-worktree pair:
+Run `npm ci` in the engine owning the launcher first. Its repository-relative
+vendored compiler installs the Fairy Ring `0.9.7-fr.1` fork. Per-file ranges
+and cached parsing are enabled by default. Install this LSP package separately
+as above. The default layout is a worktree pair:
 
 ```text
 <root>/content/scripts/engine.rs2
@@ -26,14 +25,22 @@ worktree pair:
 ```
 
 For each opened file, the server finds the content root from
-`scripts/engine.rs2`, then selects that root's sibling `engine/`. If the sibling
-does not contain `tools/rs2check.ts`, it uses the engine that owns the server
-launcher. A launcher installed in `FR-vault/vendor/engine/` therefore provides
-the vendor engine as the fallback for unpaired content checkouts.
-`RS2_ENGINE_DIR` overrides this selection; a relative override is resolved from
-the content root. It selects the command/type/pointer tables and compiler
-adapter, not just the server executable. An invalid explicit override is an
-error, never a reason to use the fallback.
+`scripts/engine.rs2`, then selects that root's sibling `engine/` directory.
+Only a root without a sibling engine uses the launcher-owned engine as its
+fallback. A missing `tools/rs2check.ts` does not change that selection.
+The server logs the selected engine path for every root.
+
+The checker code and compiler always come from the launcher engine. A separate
+worker for each root loads the selected engine's source tables and TypeScript
+aliases. Command signatures come from that content root's `scripts/engine.rs2`.
+Older engines therefore do not need their own checker or compiler fork.
+If their source APIs are incompatible, support for that root stops with one
+warning diagnostic on `scripts/engine.rs2` and one log warning. Document pulls
+also return the warning. The server does not substitute another engine's tables.
+
+`RS2_ENGINE_DIR` overrides source-engine selection. A relative override resolves
+from the content root. An absent override directory is an error. An incompatible
+directory produces the same root warning, never a fallback.
 
 ## Features
 
@@ -81,12 +88,13 @@ invent a reference. Untyped RuneScript names resolve only in a unique namespace.
 end. `diagnostics.ts` converts them to 0-based UTF-16 LSP ranges; the server
 explicitly advertises UTF-16.
 
-The engine's installed Fairy Ring compiler exports `createCheckSession`, which
-the adapter selects automatically. A different engine with the upstream compiler
-uses `rs2check.checkContent` for each coalesced change. That compatibility path is
-a whole-program check; upstream reports no end position, so end equals start and
-stage classification is approximate. Compiler failure or unrecognized output is
-a failed check, never an invented clean result.
+The launcher engine's installed compiler exports `createCheckSession`. The
+adapter uses that compiler for every root, including worktrees whose engines
+still install upstream 0.9.7. Those worktrees supply engine sources, not compiler
+code. The legacy `rs2check.checkContent` path is available only for the launcher's
+own engine when its compiler lacks the session API. It is whole-program,
+reports end = start and approximates stages. Other source engines require the
+session API. Compiler failures never produce an invented clean result.
 
 To select another local fork explicitly, set `RS2_LSP_COMPILER` to its built
 module path or `file:` URL. Relative paths resolve from the content root.
@@ -95,10 +103,15 @@ replaced by the legacy checker. The adapter refreshes compiler symbol tables for
 config changes; the fork owns correct parse-cache invalidation. Semantic and
 pointer checking remain whole-program when required by the compiler.
 
-The synchronous compiler runs in a worker, keeping navigation and editor events
-responsive. Source overlays exist only within that worker, and filesystem
-functions are restored even if compilation throws. Compiler console output goes
-to stderr; stdout is reserved for LSP frames.
+The compiler worker starts before indexing each root. It returns lightweight
+engine metadata before initializing the compiler. Navigation waits only for the
+source index, not compiler readiness. Project-loading progress ends when the
+index is ready. Background checks do not hold the client's project-loading gate.
+Reference relinking scans declarations in source order rather than searching
+every declaration for every source line, including large config and pack files.
+Source overlays exist only within the worker. Filesystem functions are restored
+even if compilation throws. Compiler console output goes to stderr. Stdout is
+reserved for LSP frames.
 
 ## omp configuration
 
