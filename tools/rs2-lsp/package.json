@@ -1,0 +1,24 @@
+{
+  "name": "@fairy-ring/rs2-lsp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only RuneScript language server for Fairy Ring content worktrees",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node launcher.mjs --stdio",
+    "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "../../node_modules/.bin/eslint --max-warnings 0 *.ts test/*.ts *.mjs",
+    "format:check": "../../node_modules/.bin/prettier --check . --ignore-path ../../.prettierignore"
+  },
+  "dependencies": {
+    "tsx": "4.23.12",
+    "vscode-languageserver": "9.0.1",
+    "vscode-languageserver-textdocument": "1.0.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "^5.9.3"
+  }
+}

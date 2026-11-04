@@ -29,6 +29,12 @@ Do **not** present this repository as official Lost City Engine-TS.
 | **Contributors** | Humans who review and ship |
 | **AI tools / coding agents** | Used openly — tools, not authenticity oracles |
 
+`tools/rs2-lsp/` ports tokenization, two-pass indexing, and identifier matching from
+[LostCityRS/RuneScriptLanguage](https://github.com/LostCityRS/RuneScriptLanguage)
+at `d965f1e725be09aab23d7a12b0fb09f86149483a` (MIT).
+Its copyright and license are retained in
+[`tools/rs2-lsp/LICENSE.RuneScriptLanguage`](tools/rs2-lsp/LICENSE.RuneScriptLanguage).
+
 ## AI use
 
 This fork **uses AI** in day-to-day development. Product claims require evidence (logs, SHAs, residual labels), not model assertion.

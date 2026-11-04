@@ -1,0 +1,145 @@
+# RuneScript language server
+
+A stdio LSP server for Fairy Ring's RuneScript content. It does not start the
+engine, pack content, or write source files. Rename returns a standard
+`WorkspaceEdit`; the client decides whether to apply it.
+
+## Install and run
+
+Use Node.js 24 or later. Install this package separately from the engine:
+
+```sh
+cd engine/tools/rs2-lsp
+npm ci
+npm start
+```
+
+The selected engine also needs its normal dependencies, including the compiler
+and the `rs2check` tools. The default layout is a worktree pair:
+
+```text
+<root>/content/scripts/engine.rs2
+<root>/engine/tools/rs2-lsp/launcher.mjs
+```
+
+The server finds the content root from `scripts/engine.rs2`, then selects the
+sibling `engine/`. This works with worktree pairs and `FR-vault/vendor/`.
+`RS2_ENGINE_DIR` overrides the engine directory; a relative override is resolved
+from the content root. It selects the command/type/pointer tables and compiler
+adapter, not just the server executable. A missing engine is an error.
+
+## Features
+
+- Parse, type, code-generation and pointer diagnostics through the compiler.
+  Open document buffers are checked without saving them. Closing a document
+  releases its overlay. Changes are coalesced for 250 ms; an obsolete check never
+  replaces diagnostics for a newer buffer. Both push and document-pull
+  diagnostics are supported.
+- Definitions and references for `~procs`, `@labels`, `[trigger,name]` headers,
+  `^constants`, `%varps`/`%varbits`, engine commands and config symbols.
+  Typed call parameters distinguish namespaces such as an obj and npc with the
+  same name. Source declarations take precedence over pack-table fallbacks.
+- Hover shows the declaration line. Engine-command hover also shows the
+  compiler's required, set and invalidated pointers, including primary or
+  secondary protected-player access. Config hover includes its properties.
+- Document and workspace symbols.
+- Prepare-rename and rename for procs, labels and constants only. Ambiguous
+  declarations, invalid identifiers and same-namespace collisions are rejected.
+  Prefixes, strings and comments are not renamed. Embedded RuneScript string
+  interpolation is indexed.
+- Incremental per-file tokenization and workspace reference relinking, open
+  buffers, watched-file notifications, and multiple content roots.
+
+Config navigation covers `.constant`, `.obj`, `.npc`, `.loc`, `.inv`, `.varp`,
+`.varbit`, `.varn`, `.vars`, `.param`, `.enum`, `.struct`, `.seq`, `.spotanim`,
+`.idk`, `.hunt`, `.mesanim`, `.dbtable`, `.dbrow`, `.if` and `.pack` files. Config
+matching uses the straightforward upstream key/type mappings; it is not a second
+config compiler. Plain text properties and comments are not symbol references.
+Names without a usable type are resolved only when their namespace is unique.
+
+## Compiler boundary
+
+`compiler.ts` is the only coupling to `rs2check` and the compiler fork. It exposes
+`createCompilerSession()`, whose session implements `check(changed?)` and
+`dispose()`. Diagnostics use 1-based Unicode code-point columns and an exclusive
+end. `diagnostics.ts` converts them to 0-based UTF-16 LSP ranges; the server
+explicitly advertises UTF-16.
+
+With the installed upstream compiler, the adapter runs `rs2check.checkContent`
+for each coalesced change. This is a whole-program check; upstream reports no end
+position, so the adapter sets end equal to start. Its stage classification is
+necessarily approximate. Compiler failure or unrecognized output is a failed
+check, never an invented clean result.
+
+When the installed compiler exports `createCheckSession`, the adapter uses that
+API instead. To select a local fork explicitly, set `RS2_LSP_COMPILER` to its
+built module path or `file:` URL. Relative paths resolve from the content root.
+An explicit override without `createCheckSession` is rejected, not silently
+replaced by the legacy checker. The adapter refreshes compiler symbol tables for
+config changes; the fork owns correct parse-cache invalidation. Semantic and
+pointer checking remain whole-program when required by the compiler.
+
+The synchronous compiler runs in a worker, keeping navigation and editor events
+responsive. Source overlays exist only within that worker, and filesystem
+functions are restored even if compilation throws. Compiler console output goes
+to stderr; stdout is reserved for LSP frames.
+
+## omp configuration
+
+The content repository owns these files so each content worktree gets them:
+
+`content/.omp/lsp.json`:
+
+```json
+{
+  "servers": {
+    "runescript": {
+      "command": "node",
+      "args": ["../engine/tools/rs2-lsp/launcher.mjs", "--stdio"],
+      "fileTypes": [".rs2", ".constant", ".obj", ".npc", ".loc", ".inv", ".varp", ".varbit", ".varn", ".vars", ".param", ".enum", ".struct", ".seq", ".spotanim", ".idk", ".hunt", ".mesanim", ".dbtable", ".dbrow", ".if", ".pack"],
+      "rootMarkers": ["scripts/engine.rs2"],
+      "languageId": "runescript"
+    }
+  }
+}
+```
+
+```yaml
+# content/.omp/config.yml
+lsp:
+  enabled: true
+task:
+  enableLsp: true
+```
+
+Start omp with the **content root as its cwd**. Project LSP configuration is
+loaded from that cwd, and the relative launcher path assumes that root.
+`task.enableLsp` is the separate subagent gate; `lsp.enabled` alone is not enough.
+An agent that declares an explicit `tools` list must include `lsp`. An agent
+without a tool allowlist receives the standard enabled tools. A parent's
+restricted `--tools` selection and read-only policy can further restrict a
+subagent. Do not use `diagnostics` with `file: "*"`: omp reserves that form for
+its built-in workspace checkers. Use a concrete RuneScript/config file or glob.
+For rename previews, pass `apply: false`; omp otherwise applies the edit.
+
+## Tests and maintenance
+
+```sh
+npm test
+npm run typecheck
+npm run lint
+npm run format:check
+```
+
+Tests use `node --test`, an in-memory index fixture, the real read-only sibling
+content corpus, compiler-worker checks with unsaved buffers, and a framed stdio
+client. The paired content must have a clean `rs2check` baseline. No engine or
+browser is started. `lint` and `format:check` use the engine's existing tools;
+this package does not change the engine's dependency manifest.
+
+The tokenizer, trie and matching/indexing logic are ported from
+[LostCityRS/RuneScriptLanguage](https://github.com/LostCityRS/RuneScriptLanguage)
+at `d965f1e725be09aab23d7a12b0fb09f86149483a`, without the VS Code API.
+See [LICENSE.RuneScriptLanguage](LICENSE.RuneScriptLanguage) for the retained MIT
+copyright and license. Protocol transport uses `vscode-languageserver` and
+`vscode-languageserver-textdocument` directly.
