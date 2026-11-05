@@ -9,15 +9,17 @@ import { Checker } from '../checker.js';
 import { createCompilerSession, withSourceText } from '../compiler.js';
 import { lspDiagnostic } from '../diagnostics.js';
 import { findContentRoot, loadDialect, resolveEngineDir } from '../project.js';
-import { LspClient } from './client.js';
+import { LspClient, missingContentReason } from './client.js';
 
 const engine = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const content = path.resolve(engine, '../content');
 const source = path.join(content, 'scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2');
 const uri = pathToFileURL(source).href;
+// Tests that read the real corpus are skipped, with this stated reason, when the sibling content checkout is absent.
+const skip = missingContentReason(engine);
 
 // The real content corpus is read-only; temporary content fixtures live under TMPDIR.
-test('content worktree engine resolution, fallback, override and compiler-derived dialect', async () => {
+test('content worktree engine resolution, fallback, override and compiler-derived dialect', { skip }, async () => {
     assert.equal(findContentRoot(path.dirname(source)), content);
     assert.equal(resolveEngineDir(content), engine);
     assert.equal(resolveEngineDir(content, engine), engine);
@@ -60,7 +62,7 @@ test('an explicit compiler override never falls back when the contract is missin
     }
 });
 
-test('source overlays restore fs.readFileSync on success and failure', () => {
+test('source overlays restore fs.readFileSync on success and failure', { skip }, () => {
     const disk = fs.readFileSync(source, 'utf8');
     const readFile = fs.readFileSync;
     const overlays = new Map([[source, 'unsaved']]);
@@ -83,7 +85,7 @@ test('source overlays restore fs.readFileSync on success and failure', () => {
     assert.equal(fs.readFileSync(source, 'utf8'), disk);
 });
 
-test('worker reports unsaved compiler errors, clears them and writes no source', { timeout: 60000 }, async () => {
+test('worker reports unsaved compiler errors, clears them and writes no source', { timeout: 60000, skip }, async () => {
     const checker = new Checker(content, engine);
     const original = fs.readFileSync(source, 'utf8');
     const before = fs.statSync(source).mtimeMs;
@@ -100,7 +102,7 @@ test('worker reports unsaved compiler errors, clears them and writes no source',
     assert.equal(fs.statSync(source).mtimeMs, before);
 });
 
-test('stdio handlers, unsaved diagnostics, newest edit and shutdown work on real content', { timeout: 120000 }, async t => {
+test('stdio handlers, unsaved diagnostics, newest edit and shutdown work on real content', { timeout: 120000, skip }, async t => {
     const client = new LspClient(content);
     t.after(async () => {
         try {
@@ -202,7 +204,7 @@ test('an unrelated cwd serves separate content roots using the server engine fal
     await client.close();
 });
 
-test('compiler startup failure is an explicit diagnostics failure, not a clean result', { timeout: 60000 }, async t => {
+test('compiler startup failure is an explicit diagnostics failure, not a clean result', { timeout: 60000, skip }, async t => {
     const client = new LspClient(content, { ...process.env, RS2_LSP_COMPILER: fileURLToPath(new URL('../diagnostics.ts', import.meta.url)) });
     t.after(async () => {
         try {

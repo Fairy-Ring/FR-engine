@@ -1,4 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 interface RpcMessage {
@@ -14,6 +16,24 @@ interface ClientOptions {
     ipc?: boolean;
 }
 
+const SHUTDOWN_GRACE_MS = 10000;
+const KILL_GRACE_MS = 5000;
+const live = new Set<ChildProcessWithoutNullStreams>();
+// A server must never outlive its test process, even when a test aborts before its cleanup hook runs.
+process.once('exit', () => {
+    for (const child of live) child.kill('SIGKILL');
+});
+
+/**
+ * Why the content-backed tests cannot run here, or false when the sibling content checkout exists.
+ * These tests read the real corpus at <engine>/../content; an engine copied elsewhere has no such sibling.
+ */
+export function missingContentReason(engine: string, probe = 'scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2'): string | false {
+    const content = path.resolve(engine, '../content');
+    if (fs.existsSync(path.join(content, probe))) return false;
+    return `real content corpus not found at ${content} (these tests need a sibling content checkout of the engine; missing ${probe})`;
+}
+
 export class LspClient {
     readonly child: ChildProcessWithoutNullStreams;
     readonly notifications: RpcMessage[] = [];
@@ -23,6 +43,7 @@ export class LspClient {
     private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
     private readonly exited = Promise.withResolvers<void>();
     private stopped = false;
+    private failure: Error | undefined;
 
     constructor(cwd: string, env: NodeJS.ProcessEnv = process.env, options: ClientOptions = {}) {
         const args = [...(options.nodeArgs ?? []), fileURLToPath(new URL('../launcher.mjs', import.meta.url)), '--stdio'];
@@ -30,6 +51,9 @@ export class LspClient {
         // Node's IPC overload does not express the three explicitly piped streams.
         if (!child.stdin || !child.stdout || !child.stderr) throw new Error('LSP client requires piped stdin, stdout and stderr');
         this.child = child as ChildProcessWithoutNullStreams;
+        live.add(this.child);
+        // Writes to a dead server surface through request failures, not as unhandled stream errors.
+        this.child.stdin.on('error', () => {});
         this.child.stderr.on('data', chunk => {
             this.stderr += chunk.toString();
         });
@@ -59,14 +83,21 @@ export class LspClient {
                 } else this.notifications.push(message);
             }
         });
-        this.child.on('error', error => this.fail(error));
-        this.child.on('exit', code => {
+        // A failed spawn (for example a missing cwd) emits 'error' and never 'exit'.
+        this.child.on('error', error => {
             this.stopped = true;
-            this.fail(new Error(`LSP exited ${code}: ${this.stderr}`));
+            this.fail(error);
+            this.exited.resolve();
+        });
+        this.child.on('close', () => live.delete(this.child));
+        this.child.on('exit', (code, signal) => {
+            this.stopped = true;
+            this.fail(new Error(`LSP exited ${code ?? signal}: ${this.stderr}`));
             this.exited.resolve();
         });
     }
     private fail(error: Error): void {
+        this.failure ??= error;
         for (const pending of this.pending.values()) {
             clearTimeout(pending.timer);
             pending.reject(error);
@@ -74,6 +105,7 @@ export class LspClient {
         this.pending.clear();
     }
     private send(message: RpcMessage): void {
+        if (this.stopped) return;
         const json = JSON.stringify({ jsonrpc: '2.0', ...message });
         this.child.stdin.write(`Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`);
     }
@@ -81,6 +113,7 @@ export class LspClient {
         this.send({ method, params });
     }
     request<T>(method: string, params: unknown = {}): Promise<T> {
+        if (this.failure) return Promise.reject(this.failure);
         const id = ++this.sequence;
         const { promise, resolve, reject } = Promise.withResolvers<unknown>();
         const timer = setTimeout(() => {
@@ -91,6 +124,15 @@ export class LspClient {
         this.send({ id, method, params });
         return promise as Promise<T>;
     }
+    /** Waits for exit, escalating to SIGKILL so a wedged server can never block the test run. */
+    private async reap(graceMs: number): Promise<void> {
+        const timer = setTimeout(() => this.child.kill('SIGKILL'), graceMs);
+        try {
+            await this.exited.promise;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
     async close(): Promise<void> {
         if (this.stopped) return;
         try {
@@ -98,11 +140,11 @@ export class LspClient {
             this.notify('exit');
         } finally {
             if (!this.stopped) this.child.stdin.end();
+            await this.reap(SHUTDOWN_GRACE_MS);
         }
-        await this.exited.promise;
     }
     async kill(): Promise<void> {
-        if (!this.stopped) this.child.kill();
-        await this.exited.promise;
+        if (!this.stopped) this.child.kill('SIGKILL');
+        await this.reap(KILL_GRACE_MS);
     }
 }

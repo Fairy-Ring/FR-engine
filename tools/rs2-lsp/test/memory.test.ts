@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Diagnostic, Hover, Location, SymbolInformation } from 'vscode-languageserver/node.js';
 import { sourceFiles } from '../project.js';
-import { LspClient } from './client.js';
+import { LspClient, missingContentReason } from './client.js';
 
 interface MemorySample {
     kind: 'runescript-memory';
@@ -36,7 +36,7 @@ async function memory(client: LspClient, label: string, id: number): Promise<Mem
     return { ...sample, label };
 }
 
-test('six real-content roots stay bounded, stop evicted workers and restore unsaved buffers', { timeout: 180000 }, async t => {
+test('six real-content roots stay bounded, stop evicted workers and restore unsaved buffers', { timeout: 180000, skip: missingContentReason(engine) }, async t => {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rs2-lsp-memory-'));
     const cwd = path.join(temp, 'orchestrator');
     fs.mkdirSync(cwd);
