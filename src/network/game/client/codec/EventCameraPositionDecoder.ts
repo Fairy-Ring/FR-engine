@@ -8,8 +8,8 @@ export default class EventCameraPositionDecoder extends ClientGameMessageDecoder
     prot = ClientGameProt.EVENT_CAMERA_POSITION;
 
     decode(buf: Packet) {
-        const pitch = buf.g2();
-        const yaw = buf.g2();
+        const pitch = buf.g2_alt1();
+        const yaw = buf.g2_alt1();
 
         return new EventCameraPosition(pitch, yaw);
     }

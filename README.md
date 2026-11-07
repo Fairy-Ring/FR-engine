@@ -85,6 +85,19 @@ compiler fork `0.9.7-fr.1` through a repository-relative `file:` dependency.
 `createCheckSession` API for per-file diagnostic ranges and cached parsing.
 Install the LSP's separate package with `npm ci` in `tools/rs2-lsp`.
 
+### Revision-377 client packets
+
+Client-Java 377 defines the client-to-server wire layout. Public chat uses
+negated colour and add-128 effect bytes. All six Java effects (0–5) are accepted.
+Camera pitch and yaw use little-endian unsigned words. Pause-button messages
+retain the unsigned component word, while script resumption remains unchanged.
+
+`src/network/game/client/ClientGameProt377.test.ts` covers all 80 descriptors.
+It checks independent Java golden bodies for the 64 interpreted packets.
+The other 16 packets are framed and deliberately discarded, including name
+dialogue responses and telemetry that has no engine handler.
+
+
 ### Common issues
 
 * `'"java"' is not recognized...` — Java not installed (some pack steps may need it).  
