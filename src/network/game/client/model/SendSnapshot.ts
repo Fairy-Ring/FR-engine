@@ -13,7 +13,8 @@ export const enum ReportAbuseReason {
     ENCOURAGING_BREAK_RULES, // 8
     MISUSE_CUSTOMER_SUPPORT, // 9
     ADVERTISING_WEBSITE, // 10
-    REAL_WORLD_TRADING // 11
+    REAL_WORLD_TRADING, // 11
+    ASKING_FOR_PERSONAL_DETAILS // 12
 }
 
 export default class SendSnapshot extends ClientGameMessage {

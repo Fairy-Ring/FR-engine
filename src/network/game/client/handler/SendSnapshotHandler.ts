@@ -11,7 +11,7 @@ export default class SendSnapshotHandler extends ClientGameMessageHandler<SendSn
             return false;
         }
 
-        if (message.reason < ReportAbuseReason.OFFENSIVE_LANGUAGE || message.reason > ReportAbuseReason.REAL_WORLD_TRADING) {
+        if (message.reason < ReportAbuseReason.OFFENSIVE_LANGUAGE || message.reason > ReportAbuseReason.ASKING_FOR_PERSONAL_DETAILS) {
             World.notifyPlayerBan('automated', player.username, Date.now() + 172800000);
             return false;
         }

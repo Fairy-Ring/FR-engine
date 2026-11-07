@@ -91,6 +91,8 @@ Client-Java 377 defines the client-to-server wire layout. Public chat uses
 negated colour and add-128 effect bytes. All six Java effects (0–5) are accepted.
 Camera pitch and yaw use little-endian unsigned words. Pause-button messages
 retain the unsigned component word, while script resumption remains unchanged.
+Abuse reports accept all thirteen Java rules (wire reasons 0–12), including
+asking for personal details; a valid thirteenth-rule report does not ban its sender.
 
 `src/network/game/client/ClientGameProt377.test.ts` covers all 80 descriptors.
 It checks independent Java golden bodies for the 64 interpreted packets.
