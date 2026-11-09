@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
+import '#/engine/World.js';
 import VarPlayerType from '#/cache/config/VarPlayerType.js';
 import Player from '#/engine/entity/Player.js';
 import Environment from '#/util/Environment.js';
