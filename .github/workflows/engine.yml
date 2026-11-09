@@ -24,6 +24,9 @@ jobs:
         cache: npm
 
     - run: npm ci
+    - name: Install language-server dependencies
+      run: npm ci --prefix tools/rs2-lsp
+
 
     - name: Lint
       run: npm run lint

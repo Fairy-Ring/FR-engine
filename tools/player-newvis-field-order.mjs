@@ -201,7 +201,7 @@ function runCase(label, spec) {
     try {
         decoded = decodeNewVisJavaOrder(payload);
     } catch (e) {
-        throw new Error(`${label}: Java-order decode failed: ${e.message}`);
+        throw new Error(`${label}: Java-order decode failed: ${e.message}`, { cause: e });
     }
 
     assert(decoded.news.length === 1, `${label}: expected 1 new player, got ${decoded.news.length}`);

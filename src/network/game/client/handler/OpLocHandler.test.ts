@@ -37,7 +37,7 @@ const candidateZone = {
     }
 };
 World.getLoc = ((_x: number, _z: number, _level: number, locId: number) => (locId === 100 ? parent : null)) as typeof World.getLoc;
-World.gameMap.getZone = (() => candidateZone) as typeof World.gameMap.getZone;
+World.gameMap.getZone = (() => candidateZone) as unknown as typeof World.gameMap.getZone;
 
 const writes: unknown[] = [];
 let interaction: unknown[] | null = null;

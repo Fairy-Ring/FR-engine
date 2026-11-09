@@ -34,7 +34,7 @@ for (let colour = 0; colour <= 11; colour++) {
             assert.equal(handler.handle(new MessagePublic(hello, colour, effect), target), true);
             assert.equal(target.chatColour, colour);
             assert.equal(target.chatEffect, effect);
-            assert.equal(target.logMessage.trim(), 'Hello');
+            assert.equal(target.logMessage?.trim(), 'Hello');
             assert.deepEqual(target.chatMessage, hello);
             assert.notEqual(target.masks & PlayerInfoProt.CHAT, 0);
             assert.equal(target.socialProtect, true);
