@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import test from 'node:test';
 
 // Importing World first initializes NetworkPlayer before Player, avoiding their existing module cycle.
 import '#/engine/World.js';
@@ -93,32 +92,29 @@ function environmentSnapshot(overrides: NodeJS.ProcessEnv): { transmitAll: boole
     return JSON.parse(result.stdout.trim()) as { transmitAll: boolean; tutorialSkip: boolean };
 }
 
-test('debug varp transmission defaults off and tutorial skip follows the production default', () => {
-    assert.deepEqual(environmentSnapshot({}), { transmitAll: false, tutorialSkip: true });
-    assert.deepEqual(environmentSnapshot({ NODE_TRANSMIT_ALL_VARPS: 'true' }), { transmitAll: true, tutorialSkip: true });
-    assert.deepEqual(environmentSnapshot({ NODE_PRODUCTION: 'true' }), { transmitAll: false, tutorialSkip: false });
-    assert.deepEqual(environmentSnapshot({ NODE_PRODUCTION: 'true', NODE_TUTORIAL_SKIP: 'true' }), {
-        transmitAll: false,
-        tutorialSkip: true
+assert.deepEqual(environmentSnapshot({}), { transmitAll: false, tutorialSkip: true });
+assert.deepEqual(environmentSnapshot({ NODE_TRANSMIT_ALL_VARPS: 'true' }), { transmitAll: true, tutorialSkip: true });
+assert.deepEqual(environmentSnapshot({ NODE_PRODUCTION: 'true' }), { transmitAll: false, tutorialSkip: false });
+assert.deepEqual(environmentSnapshot({ NODE_PRODUCTION: 'true', NODE_TUTORIAL_SKIP: 'true' }), {
+    transmitAll: false,
+    tutorialSkip: true
+});
+
+withTestVarps(() => {
+    withTransmitSetting(false, () => {
+        for (const action of ['login', 'reconnect', 'setVar'] as const) {
+            assert.deepEqual(captureVarpWrites(action), [1], action);
+        }
     });
 });
 
-test('default-off varp transmission sends only transmit=yes values at login, reconnect, and setVar', () => {
-    withTestVarps(() => {
-        withTransmitSetting(false, () => {
-            for (const action of ['login', 'reconnect', 'setVar'] as const) {
-                assert.deepEqual(captureVarpWrites(action), [1], action);
-            }
-        });
+withTestVarps(() => {
+    withTransmitSetting(true, () => {
+        for (const action of ['login', 'reconnect', 'setVar'] as const) {
+            assert.deepEqual(captureVarpWrites(action), [0, 1, 2], action);
+        }
     });
 });
 
-test('transmit-all sends every varp at login, reconnect, and setVar', () => {
-    withTestVarps(() => {
-        withTransmitSetting(true, () => {
-            for (const action of ['login', 'reconnect', 'setVar'] as const) {
-                assert.deepEqual(captureVarpWrites(action), [0, 1, 2], action);
-            }
-        });
-    });
-});
+console.log('Player varp transmission behavior ok');
+process.exit(0);
