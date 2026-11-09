@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
+// Importing World first initializes NetworkPlayer before Player, avoiding their existing module cycle.
 import '#/engine/World.js';
 import VarPlayerType from '#/cache/config/VarPlayerType.js';
 import Player from '#/engine/entity/Player.js';
