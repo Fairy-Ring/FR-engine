@@ -75,6 +75,10 @@ import FriendlistLoaded from '#/network/game/server/model/FriendlistLoaded.js';
 import UpdateIgnoreList from '#/network/game/server/model/UpdateIgnoreList.js';
 import Midi from '#/cache/midi/Midi.js';
 
+function shouldTransmitVarp(varp: VarPlayerType): boolean {
+    return Environment.NODE_TRANSMIT_ALL_VARPS || varp.transmit;
+}
+
 const levelExperience = new Int32Array(99);
 
 let acc = 0;
@@ -520,7 +524,7 @@ export default class Player extends PathingEntity {
         for (let varp = 0; varp < this.vars.length; varp++) {
             const type = VarPlayerType.get(varp);
             const value = this.vars[varp];
-            if (type.transmit) {
+            if (shouldTransmitVarp(type)) {
                 this.writeVarp(varp, value);
             }
         }
@@ -589,7 +593,7 @@ export default class Player extends PathingEntity {
         for (let varp = 0; varp < this.vars.length; varp++) {
             const type = VarPlayerType.get(varp);
             const value = this.vars[varp];
-            if (type.transmit) {
+            if (shouldTransmitVarp(type)) {
                 this.writeVarp(varp, value);
             }
         }
@@ -1885,7 +1889,7 @@ export default class Player extends PathingEntity {
         } else if (typeof value === 'number') {
             this.vars[varp.id] = value;
 
-            if (varp.transmit) {
+            if (shouldTransmitVarp(varp)) {
                 this.writeVarp(id, value);
             }
         }

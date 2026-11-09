@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { tryParseBoolean, tryParseInt, tryParseString } from '#/util/TryParse.js';
 import { WalkTriggerSetting } from '#/engine/entity/WalkTriggerSetting.js';
 
+const NODE_PRODUCTION = tryParseBoolean(process.env.NODE_PRODUCTION, false);
 export default {
     EASY_STARTUP: tryParseBoolean(process.env.EASY_STARTUP, false),
     WEBSITE_REGISTRATION: tryParseBoolean(process.env.WEBSITE_REGISTRATION, true),
@@ -25,7 +26,7 @@ export default {
     // addxp multiplier
     NODE_XPRATE: tryParseInt(process.env.NODE_XPRATE, 1),
     // production mode!
-    NODE_PRODUCTION: tryParseBoolean(process.env.NODE_PRODUCTION, false),
+    NODE_PRODUCTION,
     NODE_SUBMIT_INPUT: tryParseBoolean(process.env.NODE_SUBMIT_INPUT, false),
     // Maximum approximate number of storage bytes allowed per single input tracking session.
     // It does not seem remotely possible to get near this amount under normal inputs.
@@ -38,7 +39,22 @@ export default {
     // doing headless bot testing!
     NODE_DEBUG_SOCKET: tryParseBoolean(process.env.NODE_DEBUG_SOCKET, false),
     /**
-     * Macro / random events (genie, MOM, swarm, skill macros, …).
+     * NODE_TRANSMIT_ALL_VARPS: send every varp to each player, including varps without content `transmit=yes`.
+     * Defaults to false; explicitly enable to expose server-only state to bots/test cells or a production host.
+     * Use only with clients on the matching served cache. The 377 `int[2000]` varp arrays
+     * fit, but changed appended values index the smaller cached `VarpType` table in
+     * `updateVarp` and can log out stale clients. At login, nonzero values differ from
+     * the client's zero; zero values store silently.
+     */
+    NODE_TRANSMIT_ALL_VARPS: tryParseBoolean(process.env.NODE_TRANSMIT_ALL_VARPS, false),
+    /**
+     * NODE_TUTORIAL_SKIP: offer the tutorial skip.
+     * Defaults to !NODE_PRODUCTION to preserve the previous gate; set true to opt in on production.
+     */
+    NODE_TUTORIAL_SKIP: tryParseBoolean(process.env.NODE_TUTORIAL_SKIP, !NODE_PRODUCTION),
+
+    /**
+     * NODE_RANDOM_EVENTS: macro / random events (genie, MOM, swarm, skill macros, …).
      * Default **true** (authentic). Set **false** for isolation thrash / debugging only —
      * not a product authenticity claim. Gates `afk_event` readiness.
      */

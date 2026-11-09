@@ -71,6 +71,7 @@ export const enum ScriptOpcode {
     REGION_UID,
     REGION_FINDBYUID,
     REGION_SETEXITCOORD,
+    TUTORIAL_SKIP = 1031, // appended server op; fixed id preserves existing opcodes
 
     // Player ops (2000-2499)
     AFK_EVENT = 2000,
@@ -543,6 +544,7 @@ export const ScriptOpcodeMap: Map<string, number> = new Map([
     ['REGION_FINDBYUID', ScriptOpcode.REGION_FINDBYUID],
     ['REGION_SETEXITCOORD', ScriptOpcode.REGION_SETEXITCOORD],
 
+    ['TUTORIAL_SKIP', ScriptOpcode.TUTORIAL_SKIP],
     ['AFK_EVENT', ScriptOpcode.AFK_EVENT],
     ['ALLOWDESIGN', ScriptOpcode.ALLOWDESIGN],
     ['ANIM', ScriptOpcode.ANIM],

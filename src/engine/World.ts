@@ -297,6 +297,9 @@ class World {
 
     async start(skipMaps = false, startCycle = true): Promise<void> {
         printInfo('Starting world');
+        if (Environment.NODE_TRANSMIT_ALL_VARPS) {
+            printInfo('NODE_TRANSMIT_ALL_VARPS enabled: transmitting all varps to every player');
+        }
 
         FontType.load('data/pack');
         WordEnc.load('data/pack');
