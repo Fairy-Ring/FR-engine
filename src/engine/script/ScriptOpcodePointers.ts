@@ -564,6 +564,10 @@ const ScriptOpcodePointers: {
         require: ['p_active_player'],
         require2: ['p_active_player2']
     },
+    [ScriptOpcode.P_GETTRANSMOGRIFY]: {
+        require: ['active_player'],
+        require2: ['active_player2']
+    },
     [ScriptOpcode.PLAYERMEMBER]: {
         require: ['active_player']
     },
