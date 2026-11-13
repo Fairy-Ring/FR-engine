@@ -478,6 +478,10 @@ export class FriendServer {
     }
 
     private sendPrivateMessage(username: bigint, staffLvl: number, pmId: number, target: bigint, chat: string) {
+        if (!this.repository.isVisibleTo(username, target)) {
+            return Promise.resolve();
+        }
+
         const socket = this.getPlayerWorldSocket(target);
 
         if (!socket) {

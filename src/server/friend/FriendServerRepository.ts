@@ -87,6 +87,7 @@ export class FriendServerRepository {
         this.worldByPlayer[username] = world;
         this.privateChatByPlayer[username] = privateChat;
         await this.loadFriends(username37);
+        await this.loadIgnores(username37);
 
         return true;
     }
@@ -104,6 +105,7 @@ export class FriendServerRepository {
                 delete this.worldByPlayer[username];
                 delete this.privateChatByPlayer[username];
                 delete this.playerFriends[username];
+                delete this.playerIgnores[username];
                 this.playerStaff.delete(username37);
                 return;
             }
@@ -122,6 +124,7 @@ export class FriendServerRepository {
                 delete this.worldByPlayer[username];
                 delete this.privateChatByPlayer[username];
                 delete this.playerFriends[username];
+                delete this.playerIgnores[username];
                 this.playerStaff.delete(username37);
             }
         }
@@ -331,6 +334,11 @@ export class FriendServerRepository {
     public isVisibleTo(viewer37: bigint, other37: bigint) {
         const isViewerStaff = this.playerStaff.has(viewer37);
         const otherUsername = fromBase37(other37);
+
+        // Do not expose presence or accept messages until both privacy lists are loaded.
+        if (!this.worldByPlayer[otherUsername] || !this.playerFriends[otherUsername] || !this.playerIgnores[otherUsername]) {
+            return false;
+        }
 
         if (isViewerStaff) {
             return true;

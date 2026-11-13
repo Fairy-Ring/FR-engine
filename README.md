@@ -99,6 +99,17 @@ It checks independent Java golden bodies for the 64 interpreted packets.
 The other 16 packets are framed and deliberately discarded, including name
 dialogue responses and telemetry that has no engine handler.
 
+### Private messages
+
+With the friend server enabled, private-message delivery uses the recipient's
+private mode, friend list and ignore list, just like online-status visibility.
+Jagex staff privileges retain the existing bypass. Rejected messages stay silent.
+Mode and list changes notify online followers without requiring a relog.
+
+Run the friend-server regression tests with
+`node --import tsx --test src/server/friend/FriendServer.test.ts`.
+They use an isolated SQLite database and capture the real relay output.
+
 
 ### Common issues
 
