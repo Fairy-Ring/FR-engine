@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { parentPort } from 'worker_threads';
 
 import FileStream from '#/io/FileStream.js';
@@ -17,6 +20,7 @@ import { packClientTitle } from '#tools/pack/sprite/title.js';
 import { loadCachedModelFlags, packClientVersionList, shouldRebuildVersionListPack } from '#tools/pack/versionlist/pack.js';
 import { clearFsCache, fileExists } from '#tools/pack/FsCache.js';
 import { shouldBuild, shouldBuildFileAny, shouldBuildFileList } from '#tools/pack/PackFile.js';
+import { rewriteScriptSourcePathFiles } from '#tools/pack/ScriptSourcePaths.js';
 
 const COMPILER_DIRECT_SOURCE_EXTENSIONS = ['.constant', '.dbrow', '.dbtable', '.inv', '.param', '.varbit', '.varn', '.varp', '.vars'];
 
@@ -32,11 +36,43 @@ function shouldBuildFromScripts(exts: string[], out: string) {
     return false;
 }
 
+function serverScriptCacheNeedsRewrite(): boolean {
+    const dat = 'data/pack/server/script.dat';
+    const idx = 'data/pack/server/script.idx';
+    if (!fileExists(dat) || !fileExists(idx)) return true;
+
+    const data = fs.readFileSync(dat);
+    const index = fs.readFileSync(idx);
+    if (data.length < 8 || index.length < 4) return true;
+
+    const count = data.readInt32BE(0);
+    if (count < 0 || index.readInt32BE(0) !== count || index.length !== 4 + count * 4) return true;
+
+    let totalSize = 0;
+    let dataOffset = 8;
+    for (let id = 0; id < count; id++) {
+        const size = index.readInt32BE(4 + id * 4);
+        if (size < 0 || dataOffset + size > data.length) return true;
+        if (size > 0) {
+            const nameEnd = data.indexOf(0, dataOffset);
+            const pathStart = nameEnd + 1;
+            const pathEnd = data.indexOf(0, pathStart);
+            if (nameEnd < dataOffset || pathEnd < pathStart || pathEnd >= dataOffset + size) return true;
+            if (path.isAbsolute(data.toString('latin1', pathStart, pathEnd))) return true;
+        }
+        dataOffset += size;
+        totalSize += size;
+    }
+
+    return dataOffset !== data.length || totalSize !== data.length - 8;
+}
+
 function shouldRunServerCompiler() {
     const out = 'data/pack/server/script.dat';
 
+    if (serverScriptCacheNeedsRewrite()) return true;
+
     return (
-        !fileExists('data/pack/server/script.idx') ||
         shouldBuild(`${Environment.BUILD_SRC_DIR}/scripts`, '.rs2', out) ||
         shouldBuildFromScripts(COMPILER_DIRECT_SOURCE_EXTENSIONS, out) ||
         shouldBuildFileList(
@@ -78,6 +114,7 @@ function shouldRunServerCompiler() {
                 'src/engine/script/ScriptOpcode.ts',
                 'src/engine/script/ScriptOpcodePointers.ts',
                 'tools/pack/Compiler.ts',
+                'tools/pack/ScriptSourcePaths.ts',
                 'data/pack/server/interface.dat',
                 'data/pack/server/inv.dat',
                 'data/pack/server/inv.idx',
@@ -141,8 +178,8 @@ export async function packAll(modelFlags: number[]) {
     if (shouldRunServerCompiler()) {
         const { runServerCompiler } = await import('#tools/pack/Compiler.js');
         runServerCompiler();
+        rewriteScriptSourcePathFiles('data/pack/server/script.dat', 'data/pack/server/script.idx', Environment.BUILD_SRC_DIR);
     }
-
     await packClientTitle(cache);
     await packClientMedia(cache);
     await packClientTexture(cache);
