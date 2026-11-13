@@ -40,6 +40,10 @@ export class FriendServerRepository {
      */
     private playerIgnores: Record<string, bigint[]> = {};
 
+    private loadedPlayers = new Set<bigint>();
+    private registrations = new Map<bigint, symbol>();
+    private listUpdates = new Map<bigint, Promise<unknown>>();
+
     constructor(profile: string) {
         this.profile = profile;
     }
@@ -86,13 +90,29 @@ export class FriendServerRepository {
         this.playersByWorld[world][newIndex] = username37;
         this.worldByPlayer[username] = world;
         this.privateChatByPlayer[username] = privateChat;
-        await this.loadFriends(username37);
-
-        return true;
+        const registration = Symbol();
+        this.registrations.set(username37, registration);
+        this.loadedPlayers.delete(username37);
+        return this.updateLists(username37, async () => {
+            const friends = await this.loadFriends(username37);
+            const ignores = await this.loadIgnores(username37);
+            if (this.registrations.get(username37) !== registration) {
+                return false;
+            }
+            this.playerFriends[username] = friends;
+            this.playerIgnores[username] = ignores;
+            this.loadedPlayers.add(username37);
+            return true;
+        });
     }
 
     public unregister(username37: bigint) {
         const username = fromBase37(username37);
+        this.loadedPlayers.delete(username37);
+        this.registrations.delete(username37);
+        delete this.privateChatByPlayer[username];
+        delete this.playerFriends[username];
+        delete this.playerIgnores[username];
 
         // if we know what world they are on, remove them from that world specifically
         const world = this.worldByPlayer[username];
@@ -102,8 +122,6 @@ export class FriendServerRepository {
             if (player !== -1) {
                 this.playersByWorld[world][player] = null;
                 delete this.worldByPlayer[username];
-                delete this.privateChatByPlayer[username];
-                delete this.playerFriends[username];
                 this.playerStaff.delete(username37);
                 return;
             }
@@ -120,16 +138,15 @@ export class FriendServerRepository {
             if (player !== -1) {
                 this.playersByWorld[i][player] = null;
                 delete this.worldByPlayer[username];
-                delete this.privateChatByPlayer[username];
-                delete this.playerFriends[username];
                 this.playerStaff.delete(username37);
             }
         }
     }
 
     public async getFriends(username37: bigint) {
-        await this.loadFriends(username37);
+        await this.listUpdates.get(username37)?.catch(() => undefined);
         const username = fromBase37(username37);
+        const friends = this.playerFriends[username] ?? [];
 
         const playerFriends: [number, bigint][] = [];
         for (const [worldId, worldPlayers] of this.playersByWorld.entries()) {
@@ -137,14 +154,14 @@ export class FriendServerRepository {
                 continue;
             }
 
-            const friendsOnWorld: bigint[] = worldPlayers.filter(p => p !== null).filter(p => this.playerFriends[username].includes(p));
+            const friendsOnWorld: bigint[] = worldPlayers.filter(p => p !== null).filter(p => friends.includes(p));
 
             if (friendsOnWorld.length === 0) {
                 continue;
             }
 
             for (const friend of friendsOnWorld) {
-                if (this.isVisibleTo(username37, friend) === false) {
+                if (this.maySeeOnlineStatus(username37, friend) === false) {
                     continue;
                 }
 
@@ -153,7 +170,7 @@ export class FriendServerRepository {
             }
         }
 
-        const remainingFriends = this.playerFriends[username].filter(f => !playerFriends.some(p => p[1] === f));
+        const remainingFriends = friends.filter(f => !playerFriends.some(p => p[1] === f));
         for (const friend of remainingFriends) {
             playerFriends.push([0, friend]);
         }
@@ -162,7 +179,7 @@ export class FriendServerRepository {
     }
 
     public async getIgnores(username37: bigint) {
-        await this.loadIgnores(username37);
+        await this.listUpdates.get(username37)?.catch(() => undefined);
 
         const username = fromBase37(username37);
 
@@ -180,18 +197,12 @@ export class FriendServerRepository {
     }
 
     public async deleteFriend(username37: bigint, targetUsername37: bigint) {
+        return this.updateLists(username37, () => this.removeFriend(username37, targetUsername37));
+    }
+
+    private async removeFriend(username37: bigint, targetUsername37: bigint) {
         const username = fromBase37(username37);
         const targetUsername = fromBase37(targetUsername37);
-
-        this.playerFriends[username] = this.playerFriends[username] ?? [];
-        const index = this.playerFriends[username].indexOf(targetUsername37);
-
-        if (index === -1) {
-            // console.error(`[Friends]: ${username} tried to remove ${targetUsername} from their friend list, but they are not friends`);
-            return;
-        }
-
-        this.playerFriends[username].splice(index, 1);
 
         await db
             .deleteFrom('friendlist')
@@ -199,15 +210,22 @@ export class FriendServerRepository {
             .where('account_id', 'in', db.selectFrom('account').select('id').where('username', '=', username))
             .where('friend_account_id', 'in', db.selectFrom('account').select('id').where('username', '=', targetUsername))
             .execute();
+        const friends = this.playerFriends[username];
+        const index = friends?.indexOf(targetUsername37) ?? -1;
+        if (index !== -1) {
+            friends.splice(index, 1);
+        }
     }
 
     public async addFriend(username37: bigint, targetUsername37: bigint) {
+        return this.updateLists(username37, () => this.insertFriend(username37, targetUsername37));
+    }
+
+    private async insertFriend(username37: bigint, targetUsername37: bigint) {
         const username = fromBase37(username37);
         const targetUsername = fromBase37(targetUsername37);
 
-        this.playerFriends[username] = this.playerFriends[username] ?? [];
-
-        if (this.playerFriends[username].includes(targetUsername37)) {
+        if (this.playerFriends[username]?.includes(targetUsername37)) {
             // console.error(`[Friends]: ${username} tried to add ${targetUsername} to their friend list, but they are already friends`);
             return;
         }
@@ -232,8 +250,6 @@ export class FriendServerRepository {
             return;
         }
 
-        this.playerFriends[username].push(targetUsername37);
-
         await db
             .insertInto('friendlist')
             .values({
@@ -242,14 +258,17 @@ export class FriendServerRepository {
                 friend_account_id: friendAccount.id
             })
             .execute();
+        this.playerFriends[username]?.push(targetUsername37);
     }
 
     public async addIgnore(username37: bigint, value37: bigint) {
+        return this.updateLists(username37, () => this.insertIgnore(username37, value37));
+    }
+
+    private async insertIgnore(username37: bigint, value37: bigint) {
         const username = fromBase37(username37);
 
-        this.playerIgnores[username] = this.playerIgnores[username] ?? [];
-
-        if (this.playerIgnores[username].includes(value37)) {
+        if (this.playerIgnores[username]?.includes(value37)) {
             return;
         }
 
@@ -271,8 +290,6 @@ export class FriendServerRepository {
             return;
         }
 
-        this.playerIgnores[username].push(value37);
-
         let query = db.insertInto('ignorelist').values({
             account_id: id,
             profile: this.profile,
@@ -293,19 +310,15 @@ export class FriendServerRepository {
         }
 
         await query.execute();
+        this.playerIgnores[username]?.push(value37);
     }
 
     public async deleteIgnore(username37: bigint, value37: bigint) {
+        return this.updateLists(username37, () => this.removeIgnore(username37, value37));
+    }
+
+    private async removeIgnore(username37: bigint, value37: bigint) {
         const username = fromBase37(username37);
-
-        this.playerIgnores[username] = this.playerIgnores[username] ?? [];
-        const index = this.playerIgnores[username].indexOf(value37);
-
-        if (index === -1) {
-            return;
-        }
-
-        this.playerIgnores[username].splice(index, 1);
 
         await db
             .deleteFrom('ignorelist')
@@ -313,30 +326,44 @@ export class FriendServerRepository {
             .where('value', '=', fromBase37(value37))
             .where('account_id', 'in', db.selectFrom('account').select('id').where('username', '=', username))
             .execute();
+        const ignores = this.playerIgnores[username];
+        const index = ignores?.indexOf(value37) ?? -1;
+        if (index !== -1) {
+            ignores.splice(index, 1);
+        }
     }
 
     public setChatMode(username37: bigint, privateChat: ChatModePrivate) {
         const username = fromBase37(username37);
 
-        this.privateChatByPlayer[username] = privateChat;
+        if (this.worldByPlayer[username] !== undefined) {
+            this.privateChatByPlayer[username] = privateChat;
+        }
     }
 
-    /**
-     * Is a player's online status visible to another player?
-     *
-     * @param viewer37 The player who is viewing the online status
-     * @param other37 The player whose online status is being viewed
-     * @returns Whether the viewer can see the other player's online status
-     */
-    public isVisibleTo(viewer37: bigint, other37: bigint) {
+    public maySeeOnlineStatus(viewer37: bigint, other37: bigint) {
+        // Keep Lost City's ignore-status value pending the historical-policy decision.
+        return this.permitsPrivateContact(viewer37, other37, true);
+    }
+
+    public mayDeliverPrivateMessage(sender37: bigint, recipient37: bigint) {
+        return this.permitsPrivateContact(sender37, recipient37, true);
+    }
+
+    private permitsPrivateContact(viewer37: bigint, other37: bigint, respectIgnore: boolean) {
         const isViewerStaff = this.playerStaff.has(viewer37);
         const otherUsername = fromBase37(other37);
+
+        // Require an online, fully loaded recipient before the staff exception.
+        if (!this.worldByPlayer[otherUsername] || !this.loadedPlayers.has(other37)) {
+            return false;
+        }
 
         if (isViewerStaff) {
             return true;
         }
 
-        if (this.playerIgnores[otherUsername] && this.playerIgnores[otherUsername].includes(viewer37)) {
+        if (respectIgnore && this.playerIgnores[otherUsername]?.includes(viewer37)) {
             return false;
         }
 
@@ -353,6 +380,19 @@ export class FriendServerRepository {
         return true;
     }
 
+    private async updateLists<T>(username37: bigint, update: () => Promise<T>): Promise<T> {
+        // Serialize loads and mutations per account. Retain only outstanding work.
+        const pending = (this.listUpdates.get(username37) ?? Promise.resolve()).then(update, update);
+        this.listUpdates.set(username37, pending);
+        try {
+            return await pending;
+        } finally {
+            if (this.listUpdates.get(username37) === pending) {
+                this.listUpdates.delete(username37);
+            }
+        }
+    }
+
     private async loadFriends(username37: bigint) {
         const username = fromBase37(username37);
         const friendUsernames = await db
@@ -364,9 +404,7 @@ export class FriendServerRepository {
             .where('f.profile', '=', this.profile)
             .orderBy('f.created', 'asc')
             .execute();
-        const friendUsername37s = friendUsernames.map(f => toBase37(f.username));
-
-        this.playerFriends[username] = friendUsername37s;
+        return friendUsernames.map(f => toBase37(f.username));
     }
 
     private async loadIgnores(username37: bigint) {
@@ -380,8 +418,6 @@ export class FriendServerRepository {
             .orderBy('i.created', 'asc')
             .execute();
 
-        const ignoreUsername37s = ignores.map(f => toBase37(f.value));
-
-        this.playerIgnores[username] = ignoreUsername37s;
+        return ignores.map(f => toBase37(f.value));
     }
 }
