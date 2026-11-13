@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import Packet from '#/io/Packet.js';
-import { compressGz } from '#/io/GZip.js';
+import { compressGz, decompressGz } from '#/io/GZip.js';
 
 type GZipFixture = {
     index: number;
@@ -33,16 +33,19 @@ try {
 
         assert.equal(decoded.length, fixture.decodedBytes, `${identity} decoded length`);
         assert.equal(expected.length, fixture.gzipBytes, `${identity} gzip length`);
+        const originalDecoded = decompressGz(expected);
+        assert.ok(originalDecoded, `${identity} original gzip decode`);
+        assert.deepEqual(Buffer.from(originalDecoded), decoded, `${identity} fixture decoded bytes`);
 
         const direct = compressGz(decoded);
         assert.ok(direct, `${identity} compressGz returned null`);
-        assert.deepEqual(direct, expected, `${identity} compressGz bytes`);
+        assert.deepEqual(Buffer.from(direct), expected, `${identity} compressGz bytes`);
 
         const offset = 3;
         const input = Buffer.concat([Buffer.from([0xaa, 0xbb, 0xcc]), decoded, Buffer.from([0xdd])]);
         const sliced = compressGz(input, offset, decoded.length);
         assert.ok(sliced, `${identity} sliced compressGz returned null`);
-        assert.deepEqual(sliced, expected, `${identity} sliced compressGz bytes`);
+        assert.deepEqual(Buffer.from(sliced), expected, `${identity} sliced compressGz bytes`);
 
         const outputPath = path.join(root, `${fixture.index}-${fixture.id}.gz`);
         new Packet(input).saveGz(outputPath, decoded.length, offset);
