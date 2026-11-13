@@ -22,13 +22,9 @@ function makePlayer(): NetworkPlayer {
         protect: false,
         modalState: ModalState.NONE,
         modalMain: -1,
-        lastModalMain: -1,
         modalChat: -1,
-        lastModalChat: -1,
         modalSide: -1,
-        lastModalSide: -1,
         refreshModal: false,
-        refreshModalClose: false,
         overlay: -1,
         lastOverlay: -1,
         activeScript: null,
@@ -52,7 +48,6 @@ function modalWrites(player: NetworkPlayer): unknown[] {
     const player = makePlayer();
     player.modalState = ModalState.MAIN;
     player.modalMain = 10051;
-    player.lastModalMain = 10051;
 
     Player.prototype.closeModal.call(player);
     Player.prototype.openChatModal.call(player, 200);
@@ -60,13 +55,11 @@ function modalWrites(player: NetworkPlayer): unknown[] {
 
     const writes = modalWrites(player);
     assert.equal(writes.filter(message => message instanceof IfClose).length, 1);
-    assert(writes[0] instanceof IfClose, 'pending close must be flushed first');
+    assert(writes[0] instanceof IfClose, 'close must be written first');
     assert(writes[1] instanceof IfOpenChat, 'chat must open after the close');
     assert.equal(writes.slice(2).filter(message => message instanceof IfClose).length, 0, 'chat open must not be followed by a close');
-    assert.equal(player.refreshModalClose, false);
     assert.equal(player.refreshModal, false);
     assert.equal(player.modalChat, 200);
-    assert.equal(player.lastModalChat, 200);
 }
 
 {
@@ -80,7 +73,6 @@ function modalWrites(player: NetworkPlayer): unknown[] {
     const writes = modalWrites(player);
     assert.equal(writes.length, 1);
     assert(writes[0] instanceof IfClose, 'close-only tick must flush its close');
-    assert.equal(player.refreshModalClose, false);
 }
 
 {
@@ -91,7 +83,6 @@ function modalWrites(player: NetworkPlayer): unknown[] {
     const writes = modalWrites(player);
     assert.equal(writes.length, 1);
     assert(writes[0] instanceof IfOpenChat);
-    assert.equal(player.refreshModalClose, false);
 }
 
 {
@@ -103,14 +94,12 @@ function modalWrites(player: NetworkPlayer): unknown[] {
     const writes = modalWrites(player);
     assert.equal(writes.filter(message => message instanceof IfClose).length, 0);
     assert.equal(writes.filter(message => message instanceof IfOpenChat).length, 2);
-    assert.equal(player.lastModalChat, 201);
 }
 
 {
     const player = makePlayer();
     player.modalState = ModalState.MAIN;
     player.modalMain = 10051;
-    player.lastModalMain = 10051;
 
     Player.prototype.closeModal.call(player);
     Player.prototype.openMainModal.call(player, 10051);

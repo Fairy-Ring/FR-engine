@@ -357,16 +357,12 @@ export default class Player extends PathingEntity {
     tabs: number[] = new Array(14).fill(-1);
     modalState = ModalState.NONE;
     modalMain = -1;
-    lastModalMain = -1;
     modalChat = -1;
-    lastModalChat = -1;
     modalSide = -1;
-    lastModalSide = -1;
     modalTutorial = -1;
     overlay = -1;
     lastOverlay = -1;
     refreshModal = false;
-    refreshModalClose = false;
     requestModalClose = false;
 
     protect: boolean = false; // whether protected access is available
@@ -857,7 +853,8 @@ export default class Player extends PathingEntity {
             this.modalSide = -1;
         }
 
-        this.refreshModalClose = true;
+        // Close before the next script prepares components that this packet unloads.
+        this.write(new IfClose());
     }
 
     containsModalInterface() {
@@ -2147,11 +2144,6 @@ export default class Player extends PathingEntity {
     }
 
     openChatModal(com: number) {
-        if (this.refreshModalClose) {
-            this.write(new IfClose());
-            this.refreshModalClose = false;
-        }
-
         if ((this.modalState & ModalState.MAIN) !== ModalState.NONE) {
             this.write(new IfClose());
             this.modalState &= ~ModalState.MAIN;
@@ -2166,12 +2158,8 @@ export default class Player extends PathingEntity {
 
         this.modalState |= ModalState.CHAT;
         this.modalChat = com;
-        // Write IF_OPENCHAT immediately so following if_settext in the same script
-        // arrives *after* open on the wire (mesbox_page open-then-settext).
-        // Deferred encodeOut-only open left SETTEXT before OPENCHAT → client showed
-        // messageN pack defaults (Line1–4) for Flamtaer sanctity mesbox.
+        // The final open requests a chat redraw after the script's component setters.
         this.write(new IfOpenChat(com));
-        this.lastModalChat = com;
         this.refreshModal = false;
 
         // clear old suspended scripts
