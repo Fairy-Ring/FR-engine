@@ -19,6 +19,7 @@ import IfSetAnim from '#/network/game/server/model/IfSetAnim.js';
 import IfSetNpcHead from '#/network/game/server/model/IfSetNpcHead.js';
 import IfSetText from '#/network/game/server/model/IfSetText.js';
 import MessageGame from '#/network/game/server/model/MessageGame.js';
+import NullClientSocket from '#/server/NullClientSocket.js';
 
 function fixture(modalState: ModalState = ModalState.CHAT): { player: NetworkPlayer; packets: Uint8Array[]; ids: () => number[] } {
     const packets: Uint8Array[] = [];
@@ -39,7 +40,15 @@ function fixture(modalState: ModalState = ModalState.CHAT): { player: NetworkPla
         refreshModal: false,
         requestModalClose: false,
         activeScript: null,
-        resumeButtons: []
+        resumeButtons: [],
+        vars: [],
+        buildArea: { clear() {}, rebuild() {} },
+        tabs: new Array(14).fill(-1),
+        stats: [],
+        levels: [],
+        runenergy: 10000,
+        masks: 0,
+        entitymask: 0
     });
     return { player, packets, ids: () => packets.map(bytes => bytes[0]) };
 }
@@ -208,4 +217,57 @@ test('same-chat replacement without close keeps both open events and emits no cl
     page(player, 'Second page');
     player.encodeOut();
     assert.deepEqual(ids(), [162, 2, 232, 232, 109, 162, 2, 232, 232, 109]);
+});
+
+test('modal open at reconnect closes once before a later open', () => {
+    for (const state of [ModalState.MAIN, ModalState.CHAT, ModalState.SIDE, ModalState.MAIN | ModalState.SIDE, ModalState.NONE]) {
+        const { player, ids } = fixture(state);
+        const socket = player.client;
+        player.client = new NullClientSocket() as never;
+        player.client = socket;
+        player.onReconnect();
+        player.closeModal();
+        player.encodeOut();
+        const closes = state === ModalState.NONE ? 0 : 1;
+        assert.equal(ids().filter(id => id === 29).length, closes);
+        assert.equal(player.modalState, ModalState.NONE);
+        assert.deepEqual([player.modalMain, player.modalChat, player.modalSide], [-1, -1, -1]);
+        player.onReconnect();
+        player.encodeOut();
+        assert.equal(ids().filter(id => id === 29).length, closes);
+        const beforePage = ids().length;
+        page(player, 'After reconnect');
+        player.encodeOut();
+        assert.deepEqual(ids().slice(beforePage), [162, 2, 232, 232, 109]);
+        if (closes) {
+            assert.ok(ids().indexOf(29) < beforePage);
+        }
+    }
+});
+
+test('closed while disconnected, then reconnect closes once before a later open', () => {
+    for (const state of [ModalState.MAIN, ModalState.CHAT, ModalState.SIDE, ModalState.MAIN | ModalState.SIDE]) {
+        const { player, ids } = fixture(state);
+        const socket = player.client;
+        player.client = new NullClientSocket() as never;
+        player.closeModal();
+        player.encodeOut();
+        player.closeModal();
+        assert.deepEqual(ids(), []);
+        assert.equal(player.modalState, ModalState.NONE);
+        player.client = socket;
+        player.onReconnect();
+        player.closeModal();
+        player.encodeOut();
+        assert.equal(ids().filter(id => id === 29).length, 1, `state ${state}: ${JSON.stringify(ids())}`);
+        assert.deepEqual([player.modalMain, player.modalChat, player.modalSide], [-1, -1, -1]);
+        player.onReconnect();
+        player.encodeOut();
+        assert.equal(ids().filter(id => id === 29).length, 1);
+        const beforePage = ids().length;
+        page(player, 'After disconnected close');
+        player.encodeOut();
+        assert.deepEqual(ids().slice(beforePage), [162, 2, 232, 232, 109]);
+        assert.ok(ids().indexOf(29) < beforePage);
+    }
 });

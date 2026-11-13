@@ -364,6 +364,7 @@ export default class Player extends PathingEntity {
     lastOverlay = -1;
     refreshModal = false;
     requestModalClose = false;
+    private pendingModalClose = false;
 
     protect: boolean = false; // whether protected access is available
     activeScript: ScriptState | null = null;
@@ -603,6 +604,10 @@ export default class Player extends PathingEntity {
             this.write(new UpdateRebootTimer(ticksBeforeShutdown));
         }
         this.closeModal();
+        if (this.pendingModalClose) {
+            this.write(new IfClose());
+            this.pendingModalClose = false;
+        }
         // tabs could have been updated while reconnecting, make sure we sync them now
         for (let i = 0; i < this.tabs.length; i++) {
             this.write(new IfSetTab(this.tabs[i], i));
@@ -853,8 +858,11 @@ export default class Player extends PathingEntity {
             this.modalSide = -1;
         }
 
-        // Close before the next script prepares components that this packet unloads.
-        this.write(new IfClose());
+        // Deliver close before later component writes; retain it only while disconnected.
+        this.pendingModalClose = !isClientConnected(this);
+        if (!this.pendingModalClose) {
+            this.write(new IfClose());
+        }
     }
 
     containsModalInterface() {
