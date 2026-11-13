@@ -102,9 +102,13 @@ dialogue responses and telemetry that has no engine handler.
 ### Private messages
 
 With the friend server enabled, private-message delivery uses the recipient's
-private mode, friend list and ignore list, just like online-status visibility.
-Jagex staff privileges retain the existing bypass. Rejected messages stay silent.
-Mode and list changes notify online followers without requiring a relog.
+private mode, friend list and ignore list. Online status uses a separate named
+predicate that currently keeps the same ignore rule as delivery.
+Both predicates require an online, fully loaded recipient. Registered senders
+with `staffLvl > 1` retain the existing privacy bypass only after that check.
+Rejected messages stay silent. Mode and list changes notify online followers
+without requiring a relog. Registration loads both lists before marking the
+recipient loaded. List updates cannot overwrite an in-flight load.
 
 Run the friend-server regression tests with
 `node --import tsx --test src/server/friend/FriendServer.test.ts`.

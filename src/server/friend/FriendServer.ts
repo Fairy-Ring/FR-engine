@@ -472,13 +472,13 @@ export class FriendServer {
             JSON.stringify({
                 type: FriendsServerOpcodes.UPDATE_FRIENDLIST,
                 username37: viewer.toString(),
-                friends: [[this.repository.isVisibleTo(viewer, other) ? otherPlayerWorld : 0, other.toString()]]
+                friends: [[this.repository.maySeeOnlineStatus(viewer, other) ? otherPlayerWorld : 0, other.toString()]]
             })
         );
     }
 
     private sendPrivateMessage(username: bigint, staffLvl: number, pmId: number, target: bigint, chat: string) {
-        if (!this.repository.isVisibleTo(username, target)) {
+        if (!this.repository.mayDeliverPrivateMessage(username, target)) {
             return Promise.resolve();
         }
 
