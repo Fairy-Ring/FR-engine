@@ -12,7 +12,6 @@ import ClientGameProtCategory from '#/network/game/client/ClientGameProtCategory
 import ServerGameMessageEncoder from '#/network/game/server/ServerGameMessageEncoder.js';
 import CamLookAt from '#/network/game/server/model/CamLookAt.js';
 import CamMoveTo from '#/network/game/server/model/CamMoveTo.js';
-import IfClose from '#/network/game/server/model/IfClose.js';
 import IfOpenChat from '#/network/game/server/model/IfOpenChat.js';
 import IfOpenMain from '#/network/game/server/model/IfOpenMain.js';
 import IfOpenMainSide from '#/network/game/server/model/IfOpenMainSide.js';
@@ -154,17 +153,6 @@ export class NetworkPlayer extends Player {
     encodeOut() {
         if (!isClientConnected(this)) {
             return;
-        }
-
-        if (this.modalMain !== this.lastModalMain || this.modalChat !== this.lastModalChat || this.modalSide !== this.lastModalSide || this.refreshModalClose) {
-            if (this.refreshModalClose) {
-                this.write(new IfClose());
-            }
-            this.refreshModalClose = false;
-
-            this.lastModalMain = this.modalMain;
-            this.lastModalChat = this.modalChat;
-            this.lastModalSide = this.modalSide;
         }
 
         if (this.refreshModal) {
