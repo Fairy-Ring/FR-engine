@@ -19,7 +19,6 @@ import Environment from '#/util/Environment.js';
 import VarBitType from '#/cache/config/VarBitType.js';
 import { readTextFile } from '#tools/pack/FsCache.js';
 import { loadDirExtFull } from '#tools/pack/Parse.js';
-import { rewriteScriptSourcePaths } from '#tools/pack/ScriptSourcePaths.js';
 
 class CompilerTypeInfo {
     max: number = -1;
@@ -375,9 +374,4 @@ export function runServerCompiler() {
             locshape: locshapeInfo
         }
     });
-    const scriptDatPath = 'data/pack/server/script.dat';
-    const scriptIdxPath = 'data/pack/server/script.idx';
-    const { dat, idx } = rewriteScriptSourcePaths(fs.readFileSync(scriptDatPath), fs.readFileSync(scriptIdxPath), Environment.BUILD_SRC_DIR);
-    fs.writeFileSync(scriptDatPath, dat);
-    fs.writeFileSync(scriptIdxPath, idx);
 }
