@@ -1,0 +1,85 @@
+{
+  "provenance": "OpenRS2 cache 657, revision 377. Original streams were read from the cache with this engine's FileStream in read-only mode. Only the final two cache-version bytes were removed from each stored compressed stream.",
+  "fixtures": [
+    {
+      "index": 1,
+      "id": 79,
+      "decodedBytes": 78,
+      "gzipBytes": 78,
+      "decodedBase64": "BwcGBQcHAwECAQQCAwsLCwsLCwtAQUFBP0JBPEU6Go4ajhqOGo4ajhqOKlY4XjI4VjQ4VCxMJChERFAwAAcABgAABgAAAQAGAAYABgAK",
+      "gzipBase64": "H4sIAAAAAAAAAGNnZ2NlZ2dmZGJkYWLmhgAHR0dHeydHG1crqT4E1AqziDOyCDOxCNHxUdFwcQkwYGBnYGMAIUYgAYJcAJebr+ROAAAA"
+    },
+    {
+      "index": 1,
+      "id": 81,
+      "decodedBytes": 125,
+      "gzipBytes": 118,
+      "decodedBase64": "BwcGBQcHAwIGBgcBAQIBBAIDAQICAQIDHgsLCx4LCwoKCgoKQEFBQT9CQTxFOkRDQUFBPj85SUIajhqOGo4ajhqOGo4ajhqOGo4ajhqOGo4qVjheMjhQIFU1OFMtTENFZCggLERETDQ8TFgADAAMAAAGAAABAAgACgAJABQ=",
+      "gzipBase64": "H4sIAAAAAAAAAGNnZ2NlZ2dmYmNjZ2RkYmRhYmZkYmJkYpbj5uYGYi4QcHB0dLR3crRxtXJxBjLt7C09naT6sEOtMIs4I4sAhVBTi2BdH2fXFA0FHRcXHxMbnwgGHiBkYGNgYGTgYOBi4GQQAQCmwKvhfQAAAA=="
+    },
+    {
+      "index": 1,
+      "id": 153,
+      "decodedBytes": 49,
+      "gzipBytes": 59,
+      "decodedBase64": "BQQBBAECAgJAQUFBAAMAAwAAAAEAAwDAgMBAv4DAgAAEAAIBAQAAAAAAAwAAAAYABA==",
+      "gzipBase64": "H4sIAAAAAAAAABWJwREAIAjD2lqdCzZjMxlNTO7yyTZNSZGZWCPAaVfHrS4YIvH568APRsXRlTEAAAA="
+    },
+    {
+      "index": 1,
+      "id": 224,
+      "decodedBytes": 102,
+      "gzipBytes": 94,
+      "decodedBase64": "BwEHAQcBBgEBAgICAgMDAgMCAQEBAQEBAQEBATExAwMCAgICQEFBQUFBPEFEPUQ9A54DnhHGEcYRxhHGEcYRxhHGEcZFNkJGRDJOv1NEREFCNU00AAgACgAABgABAQAHAAUABAAM",
+      "gzipBase64": "H4sIAAAAAAAAAGNnZAdCNkZGJiBgZmZiZmKEA0NDoAAQODiCgI2ji62LLfM85nmCx1Chq5mTm4uR3/5gFxdHJ1NfEwYOBi4GBjYGRkYGdgZWBhYGHgBTFQm9ZgAAAA=="
+    },
+    {
+      "index": 2,
+      "id": 2,
+      "decodedBytes": 38,
+      "gzipBytes": 52,
+      "decodedBase64": "AAQMxAEMxQEMxgEMxwEBAQEBT0xKSAQEBAQBBQEAAAwABAAEAAQ=",
+      "gzipBase64": "H4sIAAAAAAAAAGNg4TnCyHOUkecYI89xRhDw9/HyYAECRlZGBgYeBhYQBAA72bsdJgAAAA=="
+    },
+    {
+      "index": 2,
+      "id": 3,
+      "decodedBytes": 73,
+      "gzipBytes": 77,
+      "decodedBase64": "AAcM1AIM1QIMzwIM0AIM0QIM0gIM0wIAAQEBAQEBAQEAAQEAAUZDSUZGSUNGQ0NGBAQEBAQEBAMFBQUBAAEBAQIAFQAOAAsABw==",
+      "gzipBase64": "H4sIAAAAAAAAAC3JSwqAMBAE0U7rkIWNO0800JDTG3/3kaCP2hWqbuqhdqpTB3VSF1F+GDmb3dKZnj9TRIxXiA0rFtQXrErYAkkAAAA="
+    },
+    {
+      "index": 3,
+      "id": 147,
+      "decodedBytes": 90,
+      "gzipBytes": 108,
+      "decodedBase64": "TVRoZAAAAAYAAAABAeBNVHJrAAAARAD/AwdzaWxlbmNlAP8CFKkgMjAwNCBieSBKYWdleCBMdGQuAP9YBAQCGAgA/1EDB6EgngCQMAEAsAcAg2CAMAAA/y8A",
+      "gzipBase64": "H4sIAAAAAAAAAPMNyUhhYGBgA2JGxge+IUXZQJYLw39m9uLMnNS85FSG/0wiKxWMDAxMFJIqFbwS01MrFHxKUvQY/kewsDBJcDD8D2RmX6gwj2GCASPDBnaG5oQGAwaG//oMAMVe3iRaAAAA"
+    },
+    {
+      "index": 3,
+      "id": 171,
+      "decodedBytes": 90,
+      "gzipBytes": 108,
+      "decodedBase64": "TVRoZAAAAAYAAAABAeBNVHJrAAAARAD/AwdBdWRpbyAxAP8CFKkgMjAwMiBieSBKYWdleCBMdGQuAP9YBAQCGAgA/1EDB6EgngCwBwAAkDkBj0KAOQAe/y8A",
+      "gzipBase64": "H4sIAAAAAAAAAPMNyUhhYGBgA2JGxge+IUXZQJYLw39mdsfSlMx8BUOG/0wiKxWMDAyMFJIqFbwS01MrFHxKUvQY/kewsDBJcDD8D2RmX6gwj2EDOwPDBEvGfqcGSwa5//oMADiZJUhaAAAA"
+    },
+    {
+      "index": 4,
+      "id": 17,
+      "decodedBytes": 54,
+      "gzipBytes": 68,
+      "decodedBase64": "sPWUkShGKAABhNJYRlgAAYSSW0BaA1gFWzxZBVoDWEBZAAGEkVoDW0RaA1s6WQNYRFkDWAAA",
+      "gzipBase64": "H4sIAAAAAAAAANvwdcpEDTcNBsaWSxFuEUBqUrRDFHMEa7RNJCuQdogECk2MYo52AWKrSOYIFyBmYAAA0E8mtTYAAAA="
+    },
+    {
+      "index": 4,
+      "id": 581,
+      "decodedBytes": 72,
+      "gzipBytes": 93,
+      "decodedBase64": "im+AmCgbKjEqWSkQKhMrRSmApyouK4DmKIDZKi8qgTgqDiqApioXKlcpNiiAgCuCciqAzimCYSiAtiiAkyuAniqAnCkxKQAA",
+      "gzipBase64": "H4sIAAAAAAAAAOvKb5ihIa1lqBWpKaAlrO2q2bBcS0+74ZlGw00tfa1GCy0+rYZlWuJa4ZpmGg0N2k1FWg3nNJsSNRq2aTRM1m6Yp9UwR9NQk4EBAOonLMlIAAAA"
+    }
+  ]
+}

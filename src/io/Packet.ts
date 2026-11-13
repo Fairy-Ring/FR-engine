@@ -1,11 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import zlib from 'zlib';
 
 import forge from 'node-forge';
 
 import DoublyLinkable from '#/datastruct/DoublyLinkable.js';
 import LinkList from '#/datastruct/LinkList.js';
+import { compressGz } from '#/io/GZip.js';
 
 import PrivateKey = forge.pki.rsa.PrivateKey;
 import BigInteger = forge.jsbn.BigInteger;
@@ -194,8 +194,10 @@ export default class Packet extends DoublyLinkable {
             fs.mkdirSync(dir, { recursive: true });
         }
 
-        const compressed = zlib.gzipSync(this.data.subarray(start, start + length));
-        compressed[9] = 0;
+        const compressed = compressGz(this.data, start, length);
+        if (compressed === null) {
+            throw new Error('Failed to compress gzip data');
+        }
         fs.writeFileSync(filePath, compressed);
     }
 
