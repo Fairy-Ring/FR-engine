@@ -3,6 +3,7 @@ import * as rsbuf from '#/network/rsbuf/index.js';
 import NpcType from '#/cache/config/NpcType.js';
 import { Interaction } from '#/engine/entity/Interaction.js';
 import { NetworkPlayer } from '#/engine/entity/NetworkPlayer.js';
+import resolveNpcType from '#/engine/entity/resolveNpcType.js';
 import ServerTriggerType from '#/engine/script/ServerTriggerType.js';
 import World from '#/engine/World.js';
 import ClientGameMessageHandler from '#/network/game/client/ClientGameMessageHandler.js';
@@ -36,20 +37,7 @@ export default class OpNpcHandler extends ClientGameMessageHandler<OpNpc> {
             return false;
         }
 
-        let npcType = NpcType.get(npc.type);
-        if (npcType.multivarp !== -1) {
-            const state = player.getVar(npcType.multivarp) as number;
-
-            if (state >= 0 && state < npcType.multinpc.length && npcType.multinpc[state] !== -1) {
-                npcType = NpcType.get(npcType.multinpc[state]);
-            }
-        } else if (npcType.multivarbit !== -1) {
-            const state = player.getVarBit(npcType.multivarbit);
-
-            if (state >= 0 && state < npcType.multinpc.length && npcType.multinpc[state] !== -1) {
-                npcType = NpcType.get(npcType.multinpc[state]);
-            }
-        }
+        const npcType = resolveNpcType(NpcType.get(npc.type), player);
 
         if (!npcType.op || npcType.op[message.op - 1] === null || npcType.op[message.op - 1] === 'hidden') {
             // bad client: not a valid npc option

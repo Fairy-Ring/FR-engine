@@ -10,6 +10,7 @@ import type { HuntVis } from '#/engine/entity/hunt/HuntVis.js';
 import { Interaction } from '#/engine/entity/Interaction.js';
 import Player from '#/engine/entity/Player.js';
 import { PlayerQueueType, ScriptArgument } from '#/engine/entity/PlayerQueueRequest.js';
+import resolveNpcType from '#/engine/entity/resolveNpcType.js';
 import { PlayerStat, PlayerStatEnabled } from '#/engine/entity/PlayerStat.js';
 import { findPath } from '#/engine/GameMap.js';
 import { PlayerHuntAllCommandIterator } from '#/engine/script/ScriptIterators.js';
@@ -414,7 +415,7 @@ const PlayerOps: CommandHandlers = {
         if (type < 0 || type >= 5) {
             throw new Error(`Invalid opnpc: ${type + 1}`);
         }
-        const npcType: NpcType = NpcType.get(state.activeNpc.type);
+        const npcType: NpcType = resolveNpcType(NpcType.get(state.activeNpc.type), state.activePlayer);
         if (!npcType.op || !npcType.op[type]) {
             return;
         }
