@@ -144,7 +144,7 @@ export class FriendServerRepository {
     }
 
     public async getFriends(username37: bigint) {
-        await this.listUpdates.get(username37);
+        await this.listUpdates.get(username37)?.catch(() => undefined);
         const username = fromBase37(username37);
         const friends = this.playerFriends[username] ?? [];
 
@@ -179,7 +179,7 @@ export class FriendServerRepository {
     }
 
     public async getIgnores(username37: bigint) {
-        await this.listUpdates.get(username37);
+        await this.listUpdates.get(username37)?.catch(() => undefined);
 
         const username = fromBase37(username37);
 

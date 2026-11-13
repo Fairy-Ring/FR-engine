@@ -108,7 +108,9 @@ Both predicates require an online, fully loaded recipient. Registered senders
 with `staffLvl > 1` retain the existing privacy bypass only after that check.
 Rejected messages stay silent. Mode and list changes notify online followers
 without requiring a relog. Registration loads both lists before marking the
-recipient loaded. List updates cannot overwrite an in-flight load.
+recipient loaded. An in-flight load cannot overwrite concurrent list updates.
+On SQLite, loaded means both queries returned, not that both lists are correct.
+The existing driver reports failed reads as empty rows, which become empty lists.
 
 Run the friend-server regression tests with
 `node --import tsx --test src/server/friend/FriendServer.test.ts`.
