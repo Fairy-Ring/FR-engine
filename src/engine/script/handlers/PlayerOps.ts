@@ -468,6 +468,10 @@ const PlayerOps: CommandHandlers = {
         state.activePlayer.npcId = id;
     },
 
+    [ScriptOpcode.P_GETTRANSMOGRIFY]: state => {
+        state.pushInt(state.activePlayer.npcId);
+    },
+
     // https://x.com/JagexAsh/status/1605130887292751873
     // https://x.com/JagexAsh/status/1698248664349614138
     [ScriptOpcode.P_WALK]: state => {

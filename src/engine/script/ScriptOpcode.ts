@@ -216,6 +216,7 @@ export const enum ScriptOpcode {
     WEIGHT,
     SETIDKCOLOUR, // official
     P_TEMPRUN, // appended (LC 289)
+    P_GETTRANSMOGRIFY = 2142, // custom read; append without changing existing player opcodes
 
     // Npc ops (2500-2999)
     NPC_ADD = 2500, // official
@@ -657,6 +658,7 @@ export const ScriptOpcodeMap: Map<string, number> = new Map([
     ['SET_SKILL_LEVEL', ScriptOpcode.SET_SKILL_LEVEL],
     ['SETIDKCOLOUR', ScriptOpcode.SETIDKCOLOUR],
     ['P_TEMPRUN', ScriptOpcode.P_TEMPRUN],
+    ['P_GETTRANSMOGRIFY', ScriptOpcode.P_GETTRANSMOGRIFY],
     ['SETTIMER', ScriptOpcode.SETTIMER],
     ['SOFTTIMER', ScriptOpcode.SOFTTIMER],
     ['SOUND_SYNTH', ScriptOpcode.SOUND_SYNTH],
