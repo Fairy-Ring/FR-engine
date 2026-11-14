@@ -18,7 +18,8 @@ import Npc from '#/engine/entity/Npc.js';
 import Obj from '#/engine/entity/Obj.js';
 import PathingEntity from '#/engine/entity/PathingEntity.js';
 import Player from '#/engine/entity/Player.js';
-import rsmod, { LocAngle, LocShape } from '#/engine/routefinder/index.js';
+import { canTravel, findNaivePath, reachedEntity } from '#/engine/GameMap.js';
+import rsmod, { CollisionType, LocAngle, LocShape } from '#/engine/routefinder/index.js';
 import ScriptFile from '#/engine/script/ScriptFile.js';
 import { ScriptOpcode } from '#/engine/script/ScriptOpcode.js';
 import ScriptProvider from '#/engine/script/ScriptProvider.js';
@@ -90,9 +91,9 @@ function install(t: TestContext, trigger: ServerTriggerType, target: Entity, rep
 }
 
 let fixtureNumber = 0;
-function fixture(kind: 'npc' | 'player' | 'loc' | 'obj' = 'npc', size: number = 1) {
-    const x = 3204 + fixtureNumber++ * 32;
-    const z = 6404;
+function fixture(kind: 'npc' | 'player' | 'loc' | 'obj' = 'npc', size: number = 1, origin?: { x: number; z: number }) {
+    const x = origin?.x ?? 3204 + fixtureNumber++ * 32;
+    const z = origin?.z ?? 6404;
     for (let tx = x - 5; tx <= x + 6; tx++) {
         for (let tz = z - 5; tz <= z + 6; tz++) {
             rsmod.__set(tx, tz, 0, 0);
@@ -368,4 +369,57 @@ test('a blocked far-target route that the old predicate already recalculated kee
     assert.equal(player.target, target);
     assert.equal(player.stepsTaken, 0);
     assert.equal(player.hasWaypoints(), true);
+});
+
+test('contact fallback uses the open side of attempt 149’s two-wide altar', t => {
+    const { player, target, x, z } = fixture('npc', 1, { x: 3245, z: 3207 });
+    assert(target instanceof Npc);
+    rsmod.changeNpc(target.x, target.z, 0, 1, false);
+    target.x = x;
+    target.z = z + 1;
+    rsmod.changeNpc(target.x, target.z, 0, 1, true);
+    rsmod.changeLoc(3243, 3207, 0, 2, 1, false, true);
+    assert.equal(player.inOperableDistance(target), true);
+    install(t, ServerTriggerType.OPNPC1, target);
+    start(player, target, ServerTriggerType.APNPC1);
+    target.queueWaypoint(x - 1, z + 1);
+    target.updateMovement();
+    assert.deepEqual({ x: target.x, z: target.z }, { x: 3244, z: 3208 });
+    assert.equal(player.inOperableDistance(target), false);
+    const candidate = CoordGrid.unpackCoord(findNaivePath(0, x, z, target.x, target.z, 1, 1, 1, 1, 0, CollisionType.NORMAL)[0]);
+    assert.deepEqual({ x: candidate.x, z: candidate.z }, { x: 3244, z: 3207 });
+    assert.equal(canTravel(0, x, z, -1, 0, 1, player.blockWalkFlag(), CollisionType.NORMAL), false);
+    assert.equal(canTravel(0, x, z, 0, 1, 1, player.blockWalkFlag(), CollisionType.NORMAL), true);
+    assert.equal(reachedEntity(0, x, z + 1, target.x, target.z, 1, 1, 1), true);
+    player.processInteraction();
+    operated(player, 1);
+    assert.deepEqual({ x: player.x, z: player.z }, { x: 3245, z: 3208 });
+});
+
+test('contact fallback refuses a legal alternate tile whose target edge is blocked', t => {
+    const { player, target, x, z } = fixture();
+    install(t, ServerTriggerType.OPNPC1, target);
+    start(player, target, ServerTriggerType.APNPC1);
+    sidestep(target);
+    rsmod.changeLoc(x + 1, z, 0, 1, 1, true, true);
+    rsmod.changeWall(x + 1, z + 1, 0, LocAngle.WEST, LocShape.WALL_STRAIGHT, true, true);
+    assert.equal(canTravel(0, x, z, 1, 0, 1, player.blockWalkFlag(), CollisionType.NORMAL), false);
+    assert.equal(canTravel(0, x, z, 0, 1, 1, player.blockWalkFlag(), CollisionType.NORMAL), true);
+    assert.equal(reachedEntity(0, x, z + 1, target.x, target.z, 1, 1, 1), false);
+    player.processInteraction();
+    assert.deepEqual(player.messages, ["I can't reach that!"]);
+    assert.equal(player.stepsTaken, 0);
+    assert.equal(player.target, null);
+});
+
+test('contact fallback leaves a legal first naive step unchanged', t => {
+    const { player, target, x, z } = fixture();
+    install(t, ServerTriggerType.OPNPC1, target);
+    start(player, target, ServerTriggerType.APNPC1);
+    sidestep(target);
+    assert.equal(canTravel(0, x, z, 1, 0, 1, player.blockWalkFlag(), CollisionType.NORMAL), true);
+    assert.equal(canTravel(0, x, z, 0, 1, 1, player.blockWalkFlag(), CollisionType.NORMAL), true);
+    player.processInteraction();
+    operated(player, 1);
+    assert.deepEqual({ x: player.x, z: player.z }, { x: x + 1, z });
 });
