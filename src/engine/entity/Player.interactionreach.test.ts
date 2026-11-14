@@ -167,18 +167,25 @@ for (const trigger of [ServerTriggerType.APPLAYER1, ServerTriggerType.APPLAYER2,
 }
 
 for (const kind of ['npc', 'player'] as const) {
-    test(`${kind} melee AP lowers range, retains the interaction and repairs before consuming the endpoint`, t => {
-        const { player, target } = fixture(kind);
+    test(`${kind} melee AP keeps the published first swing on the tick after a sidestep`, t => {
+        const { player, target, x, z } = fixture(kind);
         const trigger = kind === 'npc' ? ServerTriggerType.APNPC2 : ServerTriggerType.APPLAYER2;
         install(t, trigger, target, undefined, 0);
         install(t, trigger + 7, target);
         start(player, target, trigger);
         sidestep(target);
         player.processInteraction();
-        assert.deepEqual(player.messages, ['operated']);
-        assert.equal(player.stepsTaken, 1);
-        assert.equal(player.target, target, 'the earlier P_APRANGE still retains this cycle');
+        assert.deepEqual(player.messages, []);
+        assert.equal(player.stepsTaken, 0);
+        assert.deepEqual({ x: player.x, z: player.z }, { x, z });
+        assert.equal(player.hasWaypoints(), false, 'the self endpoint is consumed without a step');
+        assert.equal(player.apRangeCalled, true, 'pre-movement P_APRANGE prevents the published refusal');
+        assert.equal(player.target, target);
         assert.equal(player.apRange, 0);
+        player.resetEntity(false);
+        player.processInteraction();
+        operated(player, 1);
+        assert.deepEqual({ x: player.x, z: player.z }, { x: x + 1, z });
     });
 
     test(`${kind} ranged AP already within range operates without walking after a sidestep`, t => {
@@ -204,6 +211,27 @@ for (const kind of ['npc', 'player'] as const) {
         assert.equal(player.stepsTaken, 0);
     });
 }
+
+test('ranged NPC attack in range keeps the published stationary operation after a distant sidestep', t => {
+    const { player, target, x, z } = fixture();
+    assert(target instanceof Npc);
+    target.queueWaypoint(x + 3, z);
+    target.updateMovement();
+    target.resetEntity(false);
+    target.updateMovement();
+    assert.equal(target.x, x + 3);
+    target.resetEntity(false);
+    const trigger = ServerTriggerType.APNPC2;
+    install(t, trigger, target);
+    start(player, target, trigger);
+    player.apRange = 4;
+    sidestep(target);
+    assert.equal(player.inOperableDistance(target), false);
+    assert.equal(player.inApproachDistance(player.apRange, target), true);
+    player.processInteraction();
+    operated(player, 0);
+    assert.deepEqual({ x: player.x, z: player.z }, { x, z });
+});
 
 test('size-2 NPC leaving an edge for a diagonal corner requires one legal pursuit step', t => {
     const { player, target } = fixture('npc', 2);
@@ -475,7 +503,7 @@ for (const [condition, message] of [
     ['stunned', "You're stunned!"],
     ['frozen', 'A magical force stops you from moving.']
 ] as const) {
-    test(`${condition} walktrigger still prevents a repaired pursuit step`, t => {
+    test(`${condition} walktrigger clears the self endpoint before pathing and keeps the published refusal`, t => {
         const { player, target, x, z } = fixture();
         install(t, ServerTriggerType.OPNPC1, target);
         start(player, target, ServerTriggerType.APNPC1);
