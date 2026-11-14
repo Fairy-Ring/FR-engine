@@ -227,7 +227,7 @@ test('ranged NPC attack in range keeps the published stationary operation after 
     player.apRange = 4;
     sidestep(target);
     assert.equal(player.inOperableDistance(target), false);
-    assert.equal(player.inApproachDistance(player.apRange, target), true);
+    assert.equal(Reflect.get(player, 'inApproachDistance').call(player, player.apRange, target), true);
     player.processInteraction();
     operated(player, 0);
     assert.deepEqual({ x: player.x, z: player.z }, { x, z });
