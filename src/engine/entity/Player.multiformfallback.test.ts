@@ -185,6 +185,25 @@ for (const kind of ['loc', 'npc'] as const) {
         assert.equal(ap + 7, op);
     });
 
+    for (const operation of [1, 'T'] as const) {
+        test(`${kind} ${operation}: a missing resolved config stays null before any lookup`, t => {
+            const { player, parent, child, ap, op } = fixture(t, kind, operation);
+            const Type = kind === 'loc' ? LocType : NpcType;
+            Reflect.deleteProperty(Type.configs, child.id);
+            assert.equal(Type.get(child.id), undefined);
+            install(t, op, 'global', parent, 'global-op');
+            install(t, ap, 'global', parent, 'global-ap');
+            install(t, op, 'exact', parent, 'parent-op');
+            install(t, ap, 'exact', parent, 'parent-ap');
+            if (operation === 'T') {
+                install(t, op, 'exact', new LocType(300), 'component');
+                install(t, ap, 'exact', new LocType(300), 'component-ap');
+            }
+            assert.equal(player.getOpTrigger(), null);
+            assert.equal(player.getApTrigger(), null);
+        });
+    }
+
     test(`${kind}: spell component exact remains ahead of both entity categories`, t => {
         const { player, parent, child, ap, op } = fixture(t, kind, 'T');
         const component = new LocType(300);

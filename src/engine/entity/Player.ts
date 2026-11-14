@@ -1084,9 +1084,11 @@ export default class Player extends PathingEntity {
         if (this.target instanceof Npc) {
             base = NpcType.get(this.target.type);
             type = this.resolveNpcTypeForTrigger(base);
+            if (!type) return null;
         } else if (this.target instanceof Loc) {
             base = LocType.get(this.target.type);
             type = this.resolveLocTypeForTrigger(base);
+            if (!type) return null;
         } else if (this.target instanceof Obj) {
             type = ObjType.get(this.target.type);
             if (!type) return null;
