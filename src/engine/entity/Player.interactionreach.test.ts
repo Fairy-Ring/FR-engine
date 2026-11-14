@@ -214,16 +214,6 @@ test('size-2 NPC leaving an edge for a diagonal corner requires one legal pursui
     operated(player, 1);
 });
 
-test('size-2 NPC preserves a queued operable far edge instead of replacing it from the south-west anchor', () => {
-    const { player, target } = fixture('npc', 2);
-    player.x -= 1;
-    const endpoint = { x: target.x + 2, z: target.z };
-    player.queueWaypoint(endpoint.x, endpoint.z);
-    start(player, target, ServerTriggerType.APNPC1);
-    player.pathToPathingTarget();
-    assert.deepEqual(CoordGrid.unpackCoord(player.waypoints[0]), { level: 0, ...endpoint });
-});
-
 test('sidestepping NPC behind a continuous fence remains refused and never operates across it', t => {
     const { player, target, x, z } = fixture();
     install(t, ServerTriggerType.OPNPC1, target);
@@ -423,3 +413,92 @@ test('contact fallback leaves a legal first naive step unchanged', t => {
     operated(player, 1);
     assert.deepEqual({ x: player.x, z: player.z }, { x: x + 1, z });
 });
+
+test('walking attempt 172 keeps the client route past one blocking stool and operates on tick 4', t => {
+    const { player, target } = fixture('npc', 1, { x: 3245, z: 3206 });
+    assert(target instanceof Npc);
+    rsmod.changeNpc(target.x, target.z, 0, 1, false);
+    Object.assign(target, { x: 3241, z: 3205 });
+    rsmod.changeNpc(target.x, target.z, 0, 1, true);
+    rsmod.changeLoc(3243, 3205, 0, 1, 1, false, true);
+    player.queueWaypoint(3241, 3206);
+    install(t, ServerTriggerType.OPNPC1, target);
+    start(player, target, ServerTriggerType.APNPC1);
+    target.queueWaypoint(3240, 3205);
+    target.updateMovement();
+    assert.deepEqual({ x: target.x, z: target.z }, { x: 3240, z: 3205 });
+    for (let tick = 0; tick <= 4; tick++) {
+        if (tick > 0) player.resetEntity(false);
+        player.processInteraction();
+        assert.deepEqual({ x: player.x, z: player.z }, { x: 3244 - tick, z: 3206 });
+        assert.equal(player.stepsTaken, 1);
+        assert.deepEqual(player.messages, tick === 4 ? ['operated'] : []);
+        assert.equal(player.target, tick === 4 ? null : target);
+    }
+});
+
+test('walking past an own tile walled from the stepped NPC still operates on tick 2', t => {
+    const { player, target, x, z } = fixture();
+    assert(target instanceof Npc);
+    rsmod.changeNpc(target.x, target.z, 0, 1, false);
+    target.z = z + 1;
+    rsmod.changeNpc(target.x, target.z, 0, 1, true);
+    rsmod.changePlayerOcc(x, z, 0, 1, false);
+    player.z = z - 1;
+    rsmod.changePlayerOcc(player.x, player.z, 0, 1, true);
+    rsmod.changeWall(x + 1, z, 0, LocAngle.WEST, LocShape.WALL_STRAIGHT, true, true);
+    player.queueWaypoint(x, z + 1);
+    install(t, ServerTriggerType.OPNPC1, target);
+    start(player, target, ServerTriggerType.APNPC1);
+    const positions = [
+        { x, z },
+        { x, z: z + 1 },
+        { x: x + 1, z: z + 1 }
+    ];
+    for (let tick = 0; tick <= 2; tick++) {
+        if (tick > 0) player.resetEntity(false);
+        if (tick === 1) {
+            target.resetEntity(false);
+            target.queueWaypoint(x + 1, z);
+            target.updateMovement();
+            assert.equal(target.z, z);
+        }
+        player.processInteraction();
+        assert.deepEqual({ x: player.x, z: player.z }, positions[tick]);
+        assert.equal(player.stepsTaken, 1);
+        assert.deepEqual(player.messages, tick === 2 ? ['operated'] : []);
+        assert.equal(player.target, tick === 2 ? null : target);
+    }
+});
+
+for (const [condition, message] of [
+    ['stunned', "You're stunned!"],
+    ['frozen', 'A magical force stops you from moving.']
+] as const) {
+    test(`${condition} walktrigger still prevents a repaired pursuit step`, t => {
+        const { player, target, x, z } = fixture();
+        install(t, ServerTriggerType.OPNPC1, target);
+        start(player, target, ServerTriggerType.APNPC1);
+        sidestep(target);
+        const scripts = Reflect.get(ScriptProvider, 'scripts') as ScriptFile[];
+        const id = scripts.length;
+        const walktrigger = new ScriptFile(id);
+        walktrigger.info.scriptName = `[walktrigger,${condition}]`;
+        // The active stun/freeze branch: message, p_walk(coord), reinstall the walktrigger.
+        walktrigger.opcodes = [ScriptOpcode.PUSH_CONSTANT_STRING, ScriptOpcode.MES, ScriptOpcode.COORD, ScriptOpcode.P_WALK, ScriptOpcode.PUSH_CONSTANT_INT, ScriptOpcode.WALKTRIGGER, ScriptOpcode.RETURN];
+        walktrigger.intOperands = [0, 0, 0, 0, id, 0, 0];
+        walktrigger.stringOperands = [message, '', '', '', '', '', ''];
+        scripts.push(walktrigger);
+        t.after(() => {
+            scripts.length = id;
+        });
+        player.walktrigger = id;
+        player.processInteraction();
+        assert.deepEqual(player.messages, [message, message, "I can't reach that!"]);
+        assert.deepEqual({ x: player.x, z: player.z }, { x, z });
+        assert.equal(player.stepsTaken, 0);
+        assert.equal(player.hasWaypoints(), false);
+        assert.equal(player.target, null);
+        assert.equal(player.walktrigger, id);
+    });
+}

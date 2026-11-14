@@ -141,14 +141,19 @@ test('OPNPC1 without a client waypoint can follow the same perpendicular step', 
 test('a second click after the refusal can operate from the unchanged player tile', () => {
     const { player, npc } = fixture(1, 0);
     moveNpc(npc, 0, 1);
+    rsmod.changeLoc(player.x + 1, player.z, 0, 1, 1, true, true);
+    rsmod.changeLoc(player.x, player.z + 1, 0, 1, 1, true, true);
+    const before = { x: player.x, z: player.z };
     player.processInteraction();
-    if (player.messages.includes("I can't reach that!")) {
-        player.messages.length = 0;
-        player.stepsTaken = 0;
-        player.walkDir = -1;
-        player.setInteraction(Interaction.ENGINE, npc, ServerTriggerType.APNPC1);
-        player.processInteraction();
-    }
+    assert.deepEqual(player.messages, ["I can't reach that!"]);
+    assert.deepEqual({ x: player.x, z: player.z }, before);
+    assert.equal(player.target, null);
+    rsmod.changeLoc(player.x + 1, player.z, 0, 1, 1, true, false);
+    rsmod.changeLoc(player.x, player.z + 1, 0, 1, 1, true, false);
+    player.messages.length = 0;
+    player.resetEntity(false);
+    assert.equal(player.setInteraction(Interaction.ENGINE, npc, ServerTriggerType.APNPC1), true);
+    player.processInteraction();
     assertOperated(player);
 });
 
