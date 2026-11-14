@@ -1187,7 +1187,12 @@ export default class Player extends PathingEntity {
 
         const consumedEndpoint = x === this.x && z === this.z;
         // Repair consumed endpoints only; walking routes retain the coordinate-square test.
-        if (this.waypointIndex === -1 || Math.abs(this.target.x - x) > 1 || Math.abs(this.target.z - z) > 1 || (consumedEndpoint && !reachedEntity(this.level, x, z, this.target.x, this.target.z, this.target.width, this.target.length, this.width))) {
+        if (
+            this.waypointIndex === -1 ||
+            Math.abs(this.target.x - x) > 1 ||
+            Math.abs(this.target.z - z) > 1 ||
+            (consumedEndpoint && !this.apRangeCalled && !reachedEntity(this.level, x, z, this.target.x, this.target.z, this.target.width, this.target.length, this.width))
+        ) {
             const waypoints = findNaivePath(this.level, this.x, this.z, this.target.x, this.target.z, this.width, this.length, this.target.width, this.target.length, angle, CollisionType.NORMAL);
             if (this.waypointIndex !== -1 && consumedEndpoint && Math.abs(this.target.x - x) <= 1 && Math.abs(this.target.z - z) <= 1) {
                 const destination = CoordGrid.unpackCoord(waypoints[0]);
