@@ -711,7 +711,10 @@ const PlayerOps: CommandHandlers = {
         const [com, obj, scale] = state.popInts(3);
 
         check(com, NumberNotNull);
-        check(obj, ObjTypeValid);
+        // A null object clears the model (encoded as 65535 by IfSetObjectEncoder).
+        if (obj !== -1) {
+            check(obj, ObjTypeValid);
+        }
         check(scale, NumberNotNull);
 
         state.activePlayer.write(new IfSetObject(com, obj, scale));
