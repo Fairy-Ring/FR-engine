@@ -27,7 +27,7 @@ import { MoveStrategy } from '#/engine/entity/MoveStrategy.js';
 import { isClientConnected } from '#/engine/entity/NetworkPlayer.js';
 import Npc from '#/engine/entity/Npc.js';
 import Obj from '#/engine/entity/Obj.js';
-import PathingEntity from '#/engine/entity/PathingEntity.js';
+import PathingEntity, { TargetOp } from '#/engine/entity/PathingEntity.js';
 import { PlayerLoading } from '#/engine/entity/PlayerLoading.js';
 import { PlayerQueueRequest, PlayerQueueType, QueueType, ScriptArgument } from '#/engine/entity/PlayerQueueRequest.js';
 import { PlayerStat, PlayerStatEnabled, PlayerStatFree, PlayerStatNameMap } from '#/engine/entity/PlayerStat.js';
@@ -1074,72 +1074,43 @@ export default class Player extends PathingEntity {
         return base;
     }
 
-    getOpTrigger() {
+    private getInteractionTrigger(trigger: TargetOp, otherTrigger: TargetOp): ScriptFile | null {
         if (!this.target) {
             return null;
         }
 
-        let typeId = -1;
-        let categoryId = -1;
-
-        // prio trigger details by target<type<com
-        if (this.target instanceof Npc || this.target instanceof Loc || this.target instanceof Obj) {
-            let type: NpcType | LocType | ObjType | null = null;
-
-            if (this.target instanceof Npc) {
-                type = this.resolveNpcTypeForTrigger(NpcType.get(this.target.type));
-            } else if (this.target instanceof Loc) {
-                type = this.resolveLocTypeForTrigger(LocType.get(this.target.type));
-            } else if (this.target instanceof Obj) {
-                type = ObjType.get(this.target.type);
-            }
-
-            if (!type) {
-                return null;
-            }
-
-            typeId = type.id;
-            categoryId = type.category;
-        }
-        if (this.targetSubject.com !== -1) {
-            typeId = this.targetSubject.com;
+        let base: NpcType | LocType | null = null;
+        let type: NpcType | LocType | ObjType | null = null;
+        if (this.target instanceof Npc) {
+            base = NpcType.get(this.target.type);
+            type = this.resolveNpcTypeForTrigger(base);
+        } else if (this.target instanceof Loc) {
+            base = LocType.get(this.target.type);
+            type = this.resolveLocTypeForTrigger(base);
+        } else if (this.target instanceof Obj) {
+            type = ObjType.get(this.target.type);
+            if (!type) return null;
         }
 
-        return ScriptProvider.getByTrigger(this.targetOp + 7, typeId, categoryId) ?? null;
+        // A spell's component remains the exact key for both child and parent.
+        const typeId = this.targetSubject.com !== -1 ? this.targetSubject.com : (type?.id ?? -1);
+        const categoryId = type?.category ?? -1;
+        const script = ScriptProvider.getByTrigger(trigger, typeId, categoryId) ?? null;
+        if (script || !base || type === base || ScriptProvider.getByTrigger(otherTrigger, typeId, categoryId)) {
+            return script;
+        }
+
+        // Preserve the whole child OP/AP interaction, even when only its other phase exists.
+        const parentId = this.targetSubject.com !== -1 ? this.targetSubject.com : base.id;
+        return ScriptProvider.getByTrigger(trigger, parentId, base.category) ?? null;
+    }
+
+    getOpTrigger() {
+        return this.getInteractionTrigger(this.targetOp + 7, this.targetOp);
     }
 
     getApTrigger() {
-        if (!this.target) {
-            return null;
-        }
-
-        let typeId = -1;
-        let categoryId = -1;
-
-        // prio trigger details by target<type<com
-        if (this.target instanceof Npc || this.target instanceof Loc || this.target instanceof Obj) {
-            let type: NpcType | LocType | ObjType | null = null;
-
-            if (this.target instanceof Npc) {
-                type = this.resolveNpcTypeForTrigger(NpcType.get(this.target.type));
-            } else if (this.target instanceof Loc) {
-                type = this.resolveLocTypeForTrigger(LocType.get(this.target.type));
-            } else if (this.target instanceof Obj) {
-                type = ObjType.get(this.target.type);
-            }
-
-            if (!type) {
-                return null;
-            }
-
-            typeId = type.id;
-            categoryId = type.category;
-        }
-        if (this.targetSubject.com !== -1) {
-            typeId = this.targetSubject.com;
-        }
-
-        return ScriptProvider.getByTrigger(this.targetOp, typeId, categoryId) ?? null;
+        return this.getInteractionTrigger(this.targetOp, this.targetOp + 7);
     }
 
     pathToPathingTarget(): void {
