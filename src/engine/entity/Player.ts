@@ -1193,14 +1193,23 @@ export default class Player extends PathingEntity {
                 const dx = Math.sign(destination.x - this.x);
                 const dz = Math.sign(destination.z - this.z);
                 const extraFlag = this.blockWalkFlag();
-                // Keep the old endpoint if the newly required route cannot take a legal step.
+                // If the naive step is blocked, use another operable contact or retain the old endpoint.
                 if (
                     (dx !== 0 || dz !== 0) &&
                     !canTravel(this.level, this.x, this.z, dx, dz, this.width, extraFlag, CollisionType.NORMAL) &&
                     (dx === 0 || !canTravel(this.level, this.x, this.z, dx, 0, this.width, extraFlag, CollisionType.NORMAL)) &&
                     (dz === 0 || !canTravel(this.level, this.x, this.z, 0, dz, this.width, extraFlag, CollisionType.NORMAL))
                 ) {
-                    return;
+                    const alternateX = dx === 0 ? Math.sign(this.target.x - this.x) : 0;
+                    const alternateZ = dz === 0 ? Math.sign(this.target.z - this.z) : 0;
+                    if (
+                        (alternateX === 0 && alternateZ === 0) ||
+                        !canTravel(this.level, this.x, this.z, alternateX, alternateZ, this.width, extraFlag, CollisionType.NORMAL) ||
+                        !reachedEntity(this.level, this.x + alternateX, this.z + alternateZ, this.target.x, this.target.z, this.target.width, this.target.length, this.width)
+                    ) {
+                        return;
+                    }
+                    waypoints[0] = CoordGrid.packCoord(this.level, this.x + alternateX, this.z + alternateZ);
                 }
             }
             this.queueWaypoints(waypoints);
