@@ -33,7 +33,7 @@ import { PlayerQueueRequest, PlayerQueueType, QueueType, ScriptArgument } from '
 import { PlayerStat, PlayerStatEnabled, PlayerStatFree, PlayerStatNameMap } from '#/engine/entity/PlayerStat.js';
 import InputTracking from '#/engine/entity/tracking/InputTracking.js';
 import { WealthEventParams } from '#/engine/entity/tracking/WealthEvent.js';
-import { changeNpcCollision, changePlayerOccCollision, findNaivePath, reachedEntity, reachedLoc, reachedObj } from '#/engine/GameMap.js';
+import { canTravel, changeNpcCollision, changePlayerOccCollision, findNaivePath, reachedEntity, reachedLoc, reachedObj } from '#/engine/GameMap.js';
 import { Inventory, InventoryListener } from '#/engine/Inventory.js';
 import ScriptFile from '#/engine/script/ScriptFile.js';
 import ScriptPointer from '#/engine/script/ScriptPointer.js';
@@ -1185,9 +1185,24 @@ export default class Player extends PathingEntity {
 
         const { x, z } = CoordGrid.unpackCoord(this.waypoints[0]);
 
-        // If no waypoint, or waypoint is further than 1 tile from target, set new dest
-        if (this.waypointIndex === -1 || Math.abs(this.target.x - x) > 1 || Math.abs(this.target.z - z) > 1) {
+        // Reuse a client endpoint only while it can still operate the target.
+        if (this.waypointIndex === -1 || !reachedEntity(this.level, x, z, this.target.x, this.target.z, this.target.width, this.target.length, this.width)) {
             const waypoints = findNaivePath(this.level, this.x, this.z, this.target.x, this.target.z, this.width, this.length, this.target.width, this.target.length, angle, CollisionType.NORMAL);
+            if (this.waypointIndex !== -1 && Math.abs(this.target.x - x) <= 1 && Math.abs(this.target.z - z) <= 1) {
+                const destination = CoordGrid.unpackCoord(waypoints[0]);
+                const dx = Math.sign(destination.x - this.x);
+                const dz = Math.sign(destination.z - this.z);
+                const extraFlag = this.blockWalkFlag();
+                // Keep the old endpoint if the newly required route cannot take a legal step.
+                if (
+                    (dx !== 0 || dz !== 0) &&
+                    !canTravel(this.level, this.x, this.z, dx, dz, this.width, extraFlag, CollisionType.NORMAL) &&
+                    (dx === 0 || !canTravel(this.level, this.x, this.z, dx, 0, this.width, extraFlag, CollisionType.NORMAL)) &&
+                    (dz === 0 || !canTravel(this.level, this.x, this.z, 0, dz, this.width, extraFlag, CollisionType.NORMAL))
+                ) {
+                    return;
+                }
+            }
             this.queueWaypoints(waypoints);
         }
     }
