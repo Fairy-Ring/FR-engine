@@ -75,6 +75,11 @@ class OnDemand {
             const file = buf.g2();
             const priority = buf.g1();
 
+            // Java's update-server heartbeat is not a file request.
+            if (archive === 0 && file === 0 && priority === 10) {
+                continue;
+            }
+
             if (archive > 3 || priority > 2) {
                 client.close();
                 return;
