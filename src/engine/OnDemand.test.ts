@@ -138,7 +138,14 @@ test('heartbeat then a valid request in one read delivers the file', { timeout: 
 test('valid requests then a heartbeat in one read preserve both deliveries', { timeout: 10000 }, async t => {
     const client = new TestClient();
     client.receive([...request(0, 1, 2), ...request(3, 2, 0), ...heartbeat]);
-    await assertDelivered(client, [[0, 1], [3, 2]], t.signal);
+    await assertDelivered(
+        client,
+        [
+            [0, 1],
+            [3, 2]
+        ],
+        t.signal
+    );
 });
 
 for (const split of [1, 2, 3]) {
@@ -156,7 +163,15 @@ for (const split of [1, 2, 3]) {
     });
 }
 
-for (const bytes of [[0, 0, 0, 3], [0, 0, 1, 10], [1, 0, 0, 10], [4, 0, 0, 0]]) {
+for (const bytes of [
+    [0, 0, 0, 3],
+    [0, 0, 0, 11],
+    [0, 0, 0, 255],
+    [0, 0, 1, 10],
+    [0, 1, 0, 10],
+    [1, 0, 0, 10],
+    [4, 0, 0, 0]
+]) {
     test(`non-heartbeat ${bytes.join(',')} still closes and leaves subsequent bytes unread`, () => {
         const queue = mock.method(internals, 'queue');
         const client = new TestClient();
