@@ -55,6 +55,8 @@ class TestClient extends ClientSocket {
 
 before(async () => {
     // Keep the real worker's fixed data/pack path separate from the built cache.
+    // Workers inherit --import tsx, which must also resolve from the fixture directory.
+    fs.symlinkSync(path.join(originalCwd, 'node_modules'), path.join(root, 'node_modules'), 'dir');
     process.chdir(root);
     const cache = new FileStream('data/pack', true);
     try {
