@@ -116,6 +116,15 @@ Run the friend-server regression tests with
 `node --import tsx --test src/server/friend/FriendServer.test.ts`.
 They use an isolated SQLite database and capture the real relay output.
 
+### Private region templates
+
+Every assigned region zone copies static collision from the collision store.
+A source does not need a live World zone object.
+Both source paths use the same rotation, entity-occupancy mask and outbound wall mirrors.
+Region teardown removes assigned and mirror-only zones and deallocates their collision.
+Run the real-map regression from the engine directory after a full content build:
+`node --import tsx ../content/tests/instance-collision/test_instance_collision.mjs`.
+
 
 ### Common issues
 

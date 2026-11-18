@@ -148,13 +148,13 @@ export default class InstanceController {
         const sourceZone = World.gameMap.getZoneIfExists(source.x, source.z, source.level);
 
         if (!sourceZone) {
-            // Keep template metadata so client rebuild can still draw this chunk,
-            // even when the source zone is not materialized server-side.
+            // Static collision exists independently of a live source Zone.
+            // Copy it as well as the template metadata used by client rebuilds.
             targetZone.assignTemplate(source, rotation);
 
             if (InstanceController.DEBUG_INSTANCE_COPY_VERBOSE) {
                 if (this.missingSourceZoneLogCount < InstanceController.MAX_MISSING_SOURCE_ZONE_LOGS) {
-                    printDebug(`[Instance] copyZone skipped: source zone missing src=(${source.x},${source.z},L${source.level}) -> dst=(${target.x},${target.z},L${target.level})`);
+                    printDebug(`[Instance] template-only zone copied: src=(${source.x},${source.z},L${source.level}) -> dst=(${target.x},${target.z},L${target.level})`);
                 } else if (this.missingSourceZoneLogCount === InstanceController.MAX_MISSING_SOURCE_ZONE_LOGS) {
                     printDebug('[Instance] copyZone: additional missing source-zone logs suppressed for this instance creation');
                 }

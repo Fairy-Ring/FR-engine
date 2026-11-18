@@ -28,7 +28,7 @@ export default class InstanceZone extends Zone {
     }
 
     /**
-     * Copy entities (locations, objects, collision) from the source zone into this instance zone,
+     * Copy locs and static collision from the source zone into this instance zone,
      * applying the specified rotation transformation.
      *
      * @param sourceZone The overworld zone to copy from.
@@ -38,19 +38,20 @@ export default class InstanceZone extends Zone {
         this.assignSource(sourceZone.level, sourceZone.x, sourceZone.z, rotation);
 
         // Copy collision data with rotation applied
-        this.copyCollisionWithRotation(sourceZone, rotation);
+        this.copyCollisionWithRotation();
 
         // Copy locs with rotation applied
         this.copyLocsWithRotation(sourceZone, rotation);
     }
 
     /**
-     * Record template metadata without copying locs or collision.
-     * This exists for missing-source copies, which still consume the single
-     * allowed assignment for the destination instance zone.
+     * Copy template metadata and static collision without a live source Zone.
+     * Inactive locs and ground flags can exist only in the collision store.
+     * This still consumes the destination zone's single allowed assignment.
      */
     assignTemplate(source: CoordGrid, rotation: 0 | 1 | 2 | 3): void {
         this.assignSource(source.level, source.x >> 3, source.z >> 3, rotation);
+        this.copyCollisionWithRotation();
     }
 
     private assignSource(sourceLevel: number, sourceZoneX: number, sourceZoneZ: number, rotation: 0 | 1 | 2 | 3): void {
@@ -126,13 +127,14 @@ export default class InstanceZone extends Zone {
         }
     }
 
-    private copyCollisionWithRotation(sourceZone: Zone, rotation: 0 | 1 | 2 | 3): void {
-        const sourceBaseX = sourceZone.x << 3;
-        const sourceBaseZ = sourceZone.z << 3;
-        const sourceCollision = routeFinder.collisionFlags.getZone(sourceBaseX, sourceBaseZ, sourceZone.level);
+    private copyCollisionWithRotation(): void {
+        const sourceBaseX = this.source.x << 3;
+        const sourceBaseZ = this.source.z << 3;
+        const sourceCollision = routeFinder.collisionFlags.getZone(sourceBaseX, sourceBaseZ, this.source.level);
         if (!sourceCollision) {
             return; // No collision to copy
         }
+        const rotation = this.rotation;
 
         const destBaseX = this.x << 3;
         const destBaseZ = this.z << 3;
