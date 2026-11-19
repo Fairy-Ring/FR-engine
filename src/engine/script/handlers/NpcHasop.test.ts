@@ -45,12 +45,16 @@ function fixture(t: TestContext, source: 'varp' | 'varbit' = 'varp') {
     }
     const npc = new Npc(0, 8, 0, 1, 1, EntityLifeCycle.FOREVER, 1, base.id, BlockWalk.NONE);
 
-    function invoke(active: Player | null, op = 2, operand = 0): number {
+    function invoke(active: Player | null, op = 2, operand = 0, secondary: Player | null = null): number {
         const script = new ScriptFile(-1);
         script.intOperands = [operand];
         const state = new ScriptState(script);
         state.pc = 0;
         if (active) state.activePlayer = active;
+        if (secondary) {
+            state._activePlayer = active;
+            state._activePlayer2 = secondary;
+        }
         state.activeNpc = npc;
         state.pushInt(op);
         NpcOps[ScriptOpcode.NPC_HASOP](state);
@@ -84,6 +88,14 @@ test('npc_hasop uses the secondary player when no primary player is active', t =
     const { player, invoke } = fixture(t);
     assert.equal(invoke(player(0), 2, 1), 1);
     assert.equal(invoke(player(1), 2, 1), 0);
+});
+
+test('npc_hasop prefers the primary player when both player pointers are active', t => {
+    const { player, invoke } = fixture(t);
+    for (const operand of [0, 1]) {
+        assert.equal(invoke(player(0), 2, operand, player(1)), 1, 'primary sees Attack');
+        assert.equal(invoke(player(1), 2, operand, player(0)), 0, 'secondary Attack does not override primary');
+    }
 });
 
 test('npc_hasop leaves plain NPC operations unchanged', t => {

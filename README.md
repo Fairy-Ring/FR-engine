@@ -132,7 +132,7 @@ and `npc_type`. Without an active player, it checks the base type.
 Hidden or invalid selections retain the existing resolver's base-type fallback.
 NPC stats remain shared and are not selected per player.
 Run the regression with
-`node --import tsx --test src/engine/script/handlers/NpcHasop.test.ts`.
+`node --import tsx --test --test-force-exit src/engine/script/handlers/NpcHasop.test.ts`.
 
 
 ### Common issues
