@@ -581,7 +581,7 @@ const NpcOps: CommandHandlers = {
 
         check(op, NumberNotNull);
 
-        const npcType: NpcType = NpcType.get(state.activeNpc.type);
+        const npcType = activeNpcDisplayType(state);
 
         if (!npcType.op) {
             state.pushInt(0);

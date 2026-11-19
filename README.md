@@ -125,6 +125,15 @@ Region teardown removes assigned and mirror-only zones and deallocates their col
 Run the real-map regression from the engine directory after a full content build:
 `node --import tsx ../content/tests/instance-collision/test_instance_collision.mjs`.
 
+### Multi-form NPC operations
+
+`npc_hasop` checks the form seen by the script's active player, like `npc_name`
+and `npc_type`. Without an active player, it checks the base type.
+Hidden or invalid selections retain the existing resolver's base-type fallback.
+NPC stats remain shared and are not selected per player.
+Run the regression with
+`node --import tsx --test src/engine/script/handlers/NpcHasop.test.ts`.
+
 
 ### Common issues
 
