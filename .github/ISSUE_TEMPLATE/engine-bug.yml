@@ -1,0 +1,59 @@
+name: Engine, protocol, compiler, or packer bug
+description: Report a server runtime, rev-377 packet, RuneScript opcode/compiler, collision, or pack bug
+title: "fix: "
+labels: ["bug", "engine"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for **FR-engine** defects only. Gameplay script/config issues belong in **FR-content**.
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Subsystem
+      options:
+        - Protocol / packet framing (Client-Java 377 parity)
+        - RuneScript opcode / VM execution
+        - RuneScript compiler / rs2check / LSP
+        - Packer (tools/pack/)
+        - Pathfinding / collision / private regions
+        - Login / saves / friend server / world cycle
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: oracle
+    attributes:
+      label: Oracle or evidence
+      description: Cite Client-Java 377 file:line (for protocol/packet issues), exact RuneScript opcode behavior, or compiler/packer output.
+      placeholder: "e.g., Client-Java 377 Client.java:10315, or tools/pack/config/PackShared.ts:263-285"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Exact command, test snippet, or packet/script sequence that reproduces the fault.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs actual behavior
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+  - type: dropdown
+    id: filer
+    attributes:
+      label: Filed by
+      options:
+        - Human
+        - Coding agent
+    validations:
+      required: true
