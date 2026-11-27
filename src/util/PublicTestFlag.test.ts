@@ -131,30 +131,51 @@ assert.equal(shutdownTicks(0), 0);
 assert.equal(shutdownTicks(3600), 6000);
 
 const reboots: number[] = [];
+let status = { pending: false, ticksRemaining: -1, online: 3 };
 const app = Fastify();
-registerShutdownRoute(app, ticks => reboots.push(ticks));
+registerShutdownRoute(
+    app,
+    ticks => {
+        reboots.push(ticks);
+        status = { pending: true, ticksRemaining: ticks, online: status.online };
+    },
+    () => status
+);
 await app.ready();
 
-const get = await app.inject({ method: 'GET', url: '/shutdown', remoteAddress: '127.0.0.1' });
-assert.equal(get.statusCode, 200);
-assert.deepEqual(get.json(), { ok: true, seconds: 60, ticks: 100 });
+// GET /shutdown is read-only status and must never trigger a reboot.
+const getBefore = await app.inject({ method: 'GET', url: '/shutdown', remoteAddress: '127.0.0.1' });
+assert.equal(getBefore.statusCode, 200);
+assert.deepEqual(getBefore.json(), { pending: false, ticksRemaining: -1, online: 3 });
+assert.deepEqual(reboots, [], 'GET /shutdown must not trigger rebootTimer');
+
+const getRemote = await app.inject({ method: 'GET', url: '/shutdown', remoteAddress: '10.0.0.5' });
+assert.equal(getRemote.statusCode, 403);
+
+const defaultPost = await app.inject({ method: 'POST', url: '/shutdown', remoteAddress: '127.0.0.1' });
+assert.equal(defaultPost.statusCode, 200);
+assert.deepEqual(defaultPost.json(), { ok: true, seconds: 60, ticks: 100, online: 3 });
+
+const getAfter = await app.inject({ method: 'GET', url: '/shutdown', remoteAddress: '::1' });
+assert.equal(getAfter.statusCode, 200);
+assert.deepEqual(getAfter.json(), { pending: true, ticksRemaining: 100, online: 3 });
 
 const query = await app.inject({ method: 'POST', url: '/shutdown?seconds=30', remoteAddress: '::1' });
-assert.deepEqual(query.json(), { ok: true, seconds: 30, ticks: 50 });
+assert.deepEqual(query.json(), { ok: true, seconds: 30, ticks: 50, online: 3 });
 
 const body = await app.inject({ method: 'POST', url: '/shutdown', payload: { seconds: 1 }, remoteAddress: '::ffff:127.0.0.1' });
-assert.deepEqual(body.json(), { ok: true, seconds: 1, ticks: 2 });
+assert.deepEqual(body.json(), { ok: true, seconds: 1, ticks: 2, online: 3 });
 
-const clamped = await app.inject({ method: 'GET', url: '/shutdown?seconds=7200', remoteAddress: '127.0.0.1' });
-assert.deepEqual(clamped.json(), { ok: true, seconds: 3600, ticks: 6000 });
+const clamped = await app.inject({ method: 'POST', url: '/shutdown?seconds=7200', remoteAddress: '127.0.0.1' });
+assert.deepEqual(clamped.json(), { ok: true, seconds: 3600, ticks: 6000, online: 3 });
 
-const invalid = await app.inject({ method: 'GET', url: '/shutdown?seconds=-5', remoteAddress: '127.0.0.1' });
+const invalid = await app.inject({ method: 'POST', url: '/shutdown?seconds=-5', remoteAddress: '127.0.0.1' });
 assert.equal(invalid.statusCode, 400);
 
 const remote = await app.inject({ method: 'POST', url: '/shutdown', remoteAddress: '10.0.0.5' });
 assert.equal(remote.statusCode, 403);
 
-assert.deepEqual(reboots, [100, 50, 2, 6000], 'only accepted loopback requests start the reboot timer');
+assert.deepEqual(reboots, [100, 50, 2, 6000], 'only accepted loopback POST requests start the reboot timer');
 await app.close();
 
 console.log('Public test flag, startup hook and shutdown API behavior ok');
