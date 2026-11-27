@@ -10,6 +10,8 @@ export default {
     /// web server
     WEB_PORT: tryParseInt(process.env.WEB_PORT, process.platform === 'win32' || process.platform === 'darwin' ? 80 : 8888),
     WEB_ALLOWED_ORIGIN: tryParseString(process.env.WEB_ALLOWED_ORIGIN, ''),
+    // trust cf-connecting-ip, only from loopback peers (local proxy behind a Cloudflare tunnel)
+    WEB_TRUST_CF_IP: tryParseBoolean(process.env.WEB_TRUST_CF_IP, false),
 
     // management server
     WEB_MANAGEMENT_PORT: tryParseInt(process.env.WEB_MANAGEMENT_PORT, 8898),

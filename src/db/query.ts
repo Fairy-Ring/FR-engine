@@ -7,11 +7,17 @@ import { DB } from '#/db/types.js';
 import { NodeSqliteDialect } from '#/db/dialect/NodeSqliteDialect.js';
 import Environment from '#/util/Environment.js';
 
+export function configureSqliteDatabase(database: DatabaseSync): void {
+    database.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+}
+
 let dialect: Dialect;
 
 if (Environment.DB_BACKEND === 'sqlite') {
+    const database = new DatabaseSync('db.sqlite');
+    configureSqliteDatabase(database);
     dialect = new NodeSqliteDialect({
-        database: new DatabaseSync('db.sqlite')
+        database
     });
 } else {
     dialect = new MysqlDialect({

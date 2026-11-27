@@ -16,6 +16,7 @@ import NullClientSocket from '#/server/NullClientSocket.js';
 
 import { LoggerEventType } from '#/server/logger/LoggerEventType.js';
 
+import { resolveClientIp } from '#/server/ws/ClientIp.js';
 import WSClientSocket from '#/server/ws/WSClientSocket.js';
 
 import Environment from '#/util/Environment.js';
@@ -68,7 +69,7 @@ fastify.route({
                     socket.terminate();
                 }
             },
-            req.socket.remoteAddress ?? 'unknown'
+            resolveClientIp(req.socket.remoteAddress, req.headers, Environment.WEB_TRUST_CF_IP)
         );
 
         socket.on('message', (message: Buffer<ArrayBufferLike>) => {
