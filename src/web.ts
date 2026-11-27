@@ -16,6 +16,7 @@ import NullClientSocket from '#/server/NullClientSocket.js';
 
 import { LoggerEventType } from '#/server/logger/LoggerEventType.js';
 
+import { registerShutdownRoute } from '#/server/ManagementShutdown.js';
 import { resolveClientIp } from '#/server/ws/ClientIp.js';
 import WSClientSocket from '#/server/ws/WSClientSocket.js';
 
@@ -219,6 +220,9 @@ management.get('/prometheus', async (_req, reply) => {
     return register.metrics();
 });
 
+// graceful shutdown: GET/POST /shutdown[?seconds=N] (or JSON { seconds }), default 60 s
+registerShutdownRoute(management);
+
 export async function startManagementWeb() {
-    await management.listen({ port: Environment.WEB_MANAGEMENT_PORT, host: '0.0.0.0' });
+    await management.listen({ port: Environment.WEB_MANAGEMENT_PORT, host: Environment.WEB_MANAGEMENT_HOST });
 }

@@ -29,6 +29,10 @@ const ServerOps: CommandHandlers = {
         state.pushInt(Environment.NODE_TUTORIAL_SKIP ? 1 : 0);
     },
 
+    [ScriptOpcode.PUBLIC_TEST]: state => {
+        state.pushInt(Environment.NODE_PUBLIC_TEST ? 1 : 0);
+    },
+
     [ScriptOpcode.MAP_PLAYERCOUNT]: state => {
         const [c1, c2] = state.popInts(2);
 

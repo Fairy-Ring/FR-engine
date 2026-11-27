@@ -13,8 +13,9 @@ export default {
     // trust cf-connecting-ip, only from loopback peers (local proxy behind a Cloudflare tunnel)
     WEB_TRUST_CF_IP: tryParseBoolean(process.env.WEB_TRUST_CF_IP, false),
 
-    // management server
+    // management server: Prometheus metrics and the graceful-shutdown API (loopback by default)
     WEB_MANAGEMENT_PORT: tryParseInt(process.env.WEB_MANAGEMENT_PORT, 8898),
+    WEB_MANAGEMENT_HOST: tryParseString(process.env.WEB_MANAGEMENT_HOST, '127.0.0.1'),
 
     /// game server
     ENGINE_REVISION: tryParseInt(process.env.ENGINE_REVISION, 377),
@@ -57,6 +58,12 @@ export default {
      * Defaults to !NODE_PRODUCTION to preserve the previous gate; set true to opt in on production.
      */
     NODE_TUTORIAL_SKIP: tryParseBoolean(process.env.NODE_TUTORIAL_SKIP, !NODE_PRODUCTION),
+
+    /**
+     * NODE_PUBLIC_TEST: public test world extras (bank free-shop keepers, 0gp test shops).
+     * Opt-in only: defaults to false whether or not NODE_PRODUCTION is set.
+     */
+    NODE_PUBLIC_TEST: tryParseBoolean(process.env.NODE_PUBLIC_TEST, false),
 
     /**
      * NODE_RANDOM_EVENTS: macro / random events (genie, MOM, swarm, skill macros, …).

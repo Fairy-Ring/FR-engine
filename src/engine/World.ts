@@ -95,7 +95,7 @@ import Environment from '#/util/Environment.js';
 import { CoordGrid } from '#/engine/CoordGrid.js';
 import { fromBase37, toBase37, toSafeName } from '#/util/JString.js';
 import LinkList from '#/datastruct/LinkList.js';
-import { printDebug, printError, printInfo } from '#/util/Logger.js';
+import { printDebug, printError, printInfo, printWarning } from '#/util/Logger.js';
 import OnDemand from './OnDemand.js';
 import { ObjDelayedRequest } from './entity/ObjDelayedRequest.js';
 import DbTableIndex from '#/cache/config/DbTableIndex.js';
@@ -309,6 +309,7 @@ class World {
 
         if (!skipMaps) {
             this.gameMap.init();
+            this.runPublicTestStartup();
         }
 
         setTimeout(() => {
@@ -337,6 +338,26 @@ class World {
             this.nextTick = Date.now() + World.TICKRATE;
             this.cycle();
         }
+    }
+
+    /**
+     * NODE_PUBLIC_TEST only: run the content's `[proc,world_startup_public_test]` once,
+     * after the map has loaded. Returns true when the proc ran.
+     */
+    runPublicTestStartup(): boolean {
+        if (!Environment.NODE_PUBLIC_TEST) {
+            return false;
+        }
+
+        const script = ScriptProvider.getByName('[proc,world_startup_public_test]');
+        if (!script) {
+            printWarning('NODE_PUBLIC_TEST enabled but [proc,world_startup_public_test] is not packed');
+            return false;
+        }
+
+        printInfo('NODE_PUBLIC_TEST enabled: running [proc,world_startup_public_test]');
+        ScriptRunner.execute(ScriptRunner.init(script));
+        return true;
     }
 
     // ----
