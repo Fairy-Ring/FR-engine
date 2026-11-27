@@ -1,5 +1,6 @@
 export const enum HitType {
     BLOCK,
     DAMAGE,
-    POISON
+    POISON,
+    DISEASE = 3
 }

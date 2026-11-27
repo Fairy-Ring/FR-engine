@@ -11,6 +11,7 @@ import { Direction, CoordGrid } from '#/engine/CoordGrid.js';
 import { BlockWalk } from '#/engine/entity/BlockWalk.js';
 import Entity from '#/engine/entity/Entity.js';
 import { EntityLifeCycle } from '#/engine/entity/EntityLifeCycle.js';
+import { HitType } from '#/engine/entity/HitType.js';
 import HeroPoints from '#/engine/entity/HeroPoints.js';
 import { HuntCheckNotTooStrong } from '#/engine/entity/hunt/HuntCheckNotTooStrong.js';
 import { HuntModeType } from '#/engine/entity/hunt/HuntModeType.js';
@@ -490,12 +491,16 @@ export default class Npc extends PathingEntity {
     }
 
     applyDamage(damage: number, type: number) {
-        const current = this.levels[NpcStat.HITPOINTS];
-        if (current - damage <= 0) {
-            this.levels[NpcStat.HITPOINTS] = 0;
-            damage = current;
+        if (type === HitType.DISEASE) {
+            damage = Math.max(0, Math.min(255, damage | 0));
         } else {
-            this.levels[NpcStat.HITPOINTS] = current - damage;
+            const current = this.levels[NpcStat.HITPOINTS];
+            if (current - damage <= 0) {
+                this.levels[NpcStat.HITPOINTS] = 0;
+                damage = current;
+            } else {
+                this.levels[NpcStat.HITPOINTS] = current - damage;
+            }
         }
 
         if (this.hitmarkSlot % 2 === 1) {

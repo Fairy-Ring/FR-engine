@@ -18,6 +18,7 @@ import BuildArea from '#/engine/entity/BuildArea.js';
 import CameraInfo from '#/engine/entity/CameraInfo.js';
 import Entity from '#/engine/entity/Entity.js';
 import { EntityLifeCycle } from '#/engine/entity/EntityLifeCycle.js';
+import { HitType } from '#/engine/entity/HitType.js';
 import { EntityTimer, PlayerTimerType } from '#/engine/entity/EntityTimer.js';
 import HeroPoints from '#/engine/entity/HeroPoints.js';
 import Loc from '#/engine/entity/Loc.js';
@@ -2061,12 +2062,16 @@ export default class Player extends PathingEntity {
     }
 
     applyDamage(damage: number, type: number) {
-        const current = this.levels[PlayerStat.HITPOINTS];
-        if (current - damage <= 0) {
-            this.levels[PlayerStat.HITPOINTS] = 0;
-            damage = current;
+        if (type === HitType.DISEASE) {
+            damage = Math.max(0, Math.min(255, damage | 0));
         } else {
-            this.levels[PlayerStat.HITPOINTS] = current - damage;
+            const current = this.levels[PlayerStat.HITPOINTS];
+            if (current - damage <= 0) {
+                this.levels[PlayerStat.HITPOINTS] = 0;
+                damage = current;
+            } else {
+                this.levels[PlayerStat.HITPOINTS] = current - damage;
+            }
         }
 
         if (this.hitmarkSlot % 2 === 1) {

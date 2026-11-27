@@ -33,20 +33,44 @@ import ClientCheat from '#/network/game/client/model/ClientCheat.js';
 import { LoggerEventType } from '#/server/logger/LoggerEventType.js';
 
 import Environment from '#/util/Environment.js';
+import BugReporter from '#/util/BugReporter.js';
 import { printDebug } from '#/util/Logger.js';
 import { tryParseInt } from '#/util/TryParse.js';
 
 export default class ClientCheatHandler extends ClientGameMessageHandler<ClientCheat> {
-    handle(message: ClientCheat, player: Player): boolean {
-        if (message.input.length > 80) {
-            return false;
-        }
+    constructor(private readonly bugReporter: BugReporter = new BugReporter()) {
+        super();
+    }
 
+    handle(message: ClientCheat, player: Player): boolean {
         const { input: cheat } = message;
 
         const args: string[] = cheat.toLowerCase().split(' ');
         const cmd: string | undefined = args.shift();
         if (cmd === undefined || cmd.length <= 0) {
+            return false;
+        }
+
+        if (cmd === 'bug') {
+            const result = this.bugReporter.report(player, cheat.slice(cmd.length).trim());
+            switch (result.status) {
+                case 'empty':
+                    player.messageGame('Usage: ::bug <description>');
+                    break;
+                case 'rate_limited':
+                    player.messageGame(`Please wait ${result.retryAfterSeconds}s before submitting another bug report.`);
+                    break;
+                case 'ok':
+                    player.messageGame('Thank you, your bug report has been recorded.');
+                    break;
+                case 'error':
+                    player.messageGame('Unable to save your bug report right now.');
+                    break;
+            }
+            return true;
+        }
+
+        if (cheat.length > 80) {
             return false;
         }
 
