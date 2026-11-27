@@ -271,3 +271,51 @@ test('closed while disconnected, then reconnect closes once before a later open'
         assert.ok(ids().indexOf(29) < beforePage);
     }
 });
+
+test('tut_close clears the sticky root and flag without closing an ordinary modal', () => {
+    const { player, ids } = fixture();
+    player.openTutorial(400);
+    const state = ScriptRunner.init(script([[ScriptOpcode.TUT_CLOSE], [ScriptOpcode.RETURN]]), player);
+    player.executeScript(state, true);
+    assert.equal(state.execution, ScriptState.FINISHED);
+    assert.equal(player.modalTutorial, -1);
+    assert.equal(player.modalState, ModalState.CHAT);
+    assert.equal(player.modalChat, 100);
+    assert.deepEqual(ids(), [ServerGameProt.TUT_OPEN.id, ServerGameProt.TUT_OPEN.id]);
+    player.closeTutorial();
+    assert.equal(ids().length, 2, 'repeated tutorial close sends no duplicate packet');
+});
+
+for (const ordinary of [ModalState.NONE, ModalState.CHAT, ModalState.MAIN, ModalState.SIDE]) {
+    test(`ordinary close preserves sticky state alongside modal ${ordinary}`, () => {
+        const { player, ids } = fixture(ordinary);
+        player.openTutorial(400);
+        player.clearPendingAction();
+        player.encodeOut();
+        assert.equal(player.modalTutorial, 400);
+        assert.equal(player.modalState, ModalState.TUT);
+        assert.equal(player.containsModalInterface(), false);
+        assert.equal(player.canAccess(), true);
+        assert.deepEqual(ids(), ordinary === ModalState.NONE ? [158] : [158, 29]);
+        player.closeTutorial();
+        assert.equal(player.modalState, ModalState.NONE);
+        assert.equal(player.modalTutorial, -1);
+    });
+}
+
+test('client close and delayed-script completion preserve the sticky prompt until tut_close', () => {
+    const { player, ids } = fixture(ModalState.NONE);
+    player.openTutorial(400);
+    new CloseModalHandler().handle(new CloseModal(), player);
+    player.processQueues();
+    const state = ScriptRunner.init(script([[ScriptOpcode.RETURN]]), player);
+    player.activeScript = state;
+    player.executeScript(state, true);
+    assert.equal(player.activeScript, null);
+    assert.equal(player.modalState, ModalState.TUT);
+    assert.equal(player.modalTutorial, 400);
+    assert.deepEqual(ids(), [158]);
+    player.closeTutorial();
+    assert.equal(player.modalState, ModalState.NONE);
+    assert.deepEqual(ids(), [158, 158]);
+});

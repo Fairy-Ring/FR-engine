@@ -782,6 +782,7 @@ export default class Player extends PathingEntity {
     // ----
 
     closeTutorial() {
+        this.modalState &= ~ModalState.TUT;
         if (this.modalTutorial !== -1) {
             const closeTrigger = ScriptProvider.getByTrigger(ServerTriggerType.IF_CLOSE, this.modalTutorial);
             if (closeTrigger) {
@@ -814,11 +815,12 @@ export default class Player extends PathingEntity {
             this.protect = false;
         }
 
-        if (this.modalState === ModalState.NONE) {
+        // Sticky chat is independent of ordinary modals in the 377 client.
+        if ((this.modalState & ~ModalState.TUT) === ModalState.NONE) {
             return;
         }
 
-        this.modalState = ModalState.NONE;
+        this.modalState &= ModalState.TUT;
 
         // close any input dialogue suspended scripts.
         if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON) {
