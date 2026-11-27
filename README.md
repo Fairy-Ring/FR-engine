@@ -1,163 +1,115 @@
 # Fairy Ring — Engine
 
-**Server engine** (TypeScript) for **RuneScape revision 377** (~2 May 2006): cycle simulation, protocol, pack tools, management.
+**Server engine for RuneScape revision 377 (~2 May 2006).** It runs the game simulation, the revision-377 network protocol, and the pack tool that builds the client cache from the content tree.
 
 | | |
 |--|--|
-| **Public brand** | **Fairy Ring** (engine tree) |
+| **Public beta** | [www.fairyring.rs](https://www.fairyring.rs/) |
+| **Progress & gaps** | [Progress Chronicle](https://fairy-ring.github.io/) · [Open Accuracy Gaps](https://fairy-ring.github.io/gaps.html) |
 | **Branch** | `rs2-r377` |
-| **Upstream lineage** | [LostCityRS/Engine-TS](https://github.com/LostCityRS/Engine-TS) **`377-wip`** @ `94fcfa2d2c2fc5812e6d448a5e4a04fd73879fd3` |
-| **Provenance** | [PROVENANCE.md](PROVENANCE.md) — full SHA pin + history note |
-| **Companion workspace** | [Fairy Ring workspace](https://github.com/Fairy-Ring/fairy-ring-workspace) |
-| **Matching content** | Content fork on branch `rs2-r377` |
+| **Upstream** | [LostCityRS/Engine-TS](https://github.com/LostCityRS/Engine-TS) |
+| **Content** | [FR-content](https://github.com/Fairy-Ring/FR-content), branch `rs2-r377` |
+| **Provenance** | [PROVENANCE.md](PROVENANCE.md) |
+| **Notices** | [NOTICE.md](NOTICE.md) |
+| **Contributing** | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **Agent brief** | [AGENTS.md](AGENTS.md) |
 
 ## Derived from Lost City — not Lost City
 
-This repository is a **derivation** of open **Lost City / LostCityRS Engine-TS** work. We build on that tree under its license, with our own residual bar, isolation defaults, and process.
+Fairy Ring's engine is a fork of [LostCityRS/Engine-TS](https://github.com/LostCityRS/Engine-TS). It keeps the upstream licenses and attribution described in [NOTICE.md](NOTICE.md).
 
-**Derivation does not mean official.** This is **not** official Lost City / LostCityRS and is **not** endorsed by Jagex Ltd. rs2b0t/rs2b2t patterns may be used as tools; this fork is not their product layer.
+This repository is **not** official Lost City or LostCityRS software, and it is **not** endorsed by Jagex Ltd. Do not present it as "Lost City Engine" or as official LostCityRS work.
 
-Do **not** present this repo as “Lost City Engine,” “LC,” or official LostCityRS.  
-See [NOTICE.md](NOTICE.md).
+## AI-assisted development
 
-## AI use (explicit)
+We use AI tools and coding agents openly as part of development, alongside human review, compiled tests, and live verification. AI does not lower the authenticity bar:
 
-Development of this fork **uses AI tools and coding agents**. Humans own product judgment and authenticity claims. Test harness and prep cheats belong in the **workspace** (`tools/harness/`), not as purity claims in this tree.
+- Protocol behavior is checked against Client-Java 377, the wire-format oracle. See [AGENTS.md](AGENTS.md), section 1.
+- Humans review and ship every change.
 
-## What this tree is
+## Companion repositories
 
-Reverse-engineered engine code designed to simulate early RS2 cycle behaviour, with data tools and a compatible network protocol. **Game data** lives in the **Content** repository (matching branch required).
-
-Upstream organizes historical versions into branches; **rs2-r377** is this project’s 377 working branch (may diverge from Lost City `377-wip` / tips).
-
-## Companion repos
-
-Public under **Fairy Ring** (separate remotes):
-
-| Repo | Role |
-|------|------|
-| [FR-content](https://github.com/Fairy-Ring/FR-content) | Period scripts/configs/maps |
-| [FR-client-ts](https://github.com/Fairy-Ring/FR-client-ts) | Pure browser client (no harness hooks) |
-| [fairy-ring-workspace](https://github.com/Fairy-Ring/fairy-ring-workspace) | Docs, residual bar, harness toys, isolation scripts |
+| Repository | Role |
+|------------|------|
+| [FR-engine](https://github.com/Fairy-Ring/FR-engine) | This repository: server, protocol, and pack tool. |
+| [FR-content](https://github.com/Fairy-Ring/FR-content) | Period game content: RuneScript, configs, maps, and assets. Pair it with this engine at the commit in `.github/fr-engine-ref`. |
+| [FR-client-ts](https://github.com/Fairy-Ring/FR-client-ts) | Browser client, a TypeScript port of Client-Java 377. |
+| [fairy-ring-workspace](https://github.com/Fairy-Ring/fairy-ring-workspace) | Project overview, documentation index, and public status. |
+| [Fairy-Ring.github.io](https://github.com/Fairy-Ring/Fairy-Ring.github.io) | Public Progress Chronicle and open accuracy-gap tracker. |
 
 ## Getting started
 
-> Prefer the **workspace** runbooks for the full experiment stack (ports, pack policy, isolation). Below is a bare manual layout.
-
-### Manual setup
+You need [Node.js 24 or later](https://nodejs.org) (`engines` in `package.json`; CI uses Node 24). Clone the engine and the content side by side in one parent folder. The engine reads the content tree from `../content` by default (`BUILD_SRC_DIR`):
 
 ```sh
-# same parent folder
-git clone <content-fork> -b rs2-r377 content
-git clone <this-engine-fork> -b rs2-r377 engine
+git clone -b rs2-r377 https://github.com/Fairy-Ring/FR-engine.git engine
+git clone -b rs2-r377 https://github.com/Fairy-Ring/FR-content.git content
+git -C engine checkout "$(tr -d '\r\n' < content/.github/fr-engine-ref)"
 cd engine
+npm ci
 npm start
 ```
 
-Open the management/setup UI (Lost City default often `http://localhost:8898/setup`; **rs2-r377 isolation** uses different ports — see workspace `scripts/apply-isolation-config.sh` and runbooks).
+Content runs only with the engine commit it is pinned to, so the third line checks out that commit. `npm start` installs dependencies and runs `src/app.ts`.
 
-### Client
+### Scripts
 
-- **Client-TS** fork (this project): pure 1:1 Java 377 → TypeScript for browsers.  
-- **Client-Java** (upstream Lost City): deob research client.  
-- Prebuilt client assets may be present under `public/` depending on build; treat workspace harness builds as **toys** when present.
+| Command | What it does |
+|---------|--------------|
+| `npm start` | Install dependencies, then run `src/app.ts`. |
+| `npm run dev` | Run `src/app.ts` under `tsx watch`. |
+| `npm run setup` | Run `tools/server/setup.ts`. |
+| `npm run build` | Run the pack tool (`tools/pack/Build.ts`). |
+| `npm run friend` | Run `src/friend.ts`. |
+| `npm run lint` | ESLint over `src` and `tools`. |
+| `npx tsc --noEmit` | Type-check the project. |
+| `npx tsx tools/rs2check.ts --content ../content` | Compile-check RuneScript in `../content` without writing packs. |
 
-### Dependencies
+### Playing locally
 
-- [Node.js 24+](https://nodejs.org) (align with upstream Engine-TS expectations)
+Environment settings are read in `src/util/Environment.ts`. Copy `.env.example` to `.env` to change them.
 
-> Tip: VS Code RuneScript extension (upstream marketplace): `2004scape.runescriptlanguage`
+With the server running, open `rs2.html` on `WEB_PORT` (defaults to `80` on macOS/Windows and `8888` on Linux). The engine serves `rs2.html` from `public/` and the [FR-client-ts](https://github.com/Fairy-Ring/FR-client-ts) bundle from `public/client/`; copy built client assets there by hand because the engine does not build the client.
 
-### Workflow (upstream-compatible)
+## Running checks
 
-| Audience | Command |
-|----------|---------|
-| Content developers | `npm start` — watch scripts/configs, repack |
-| Engine developers | `npm run dev` — same + restart on engine changes |
+CI ([`.github/workflows/engine.yml`](.github/workflows/engine.yml)) runs these steps:
 
-**Check scripts without packing.** `npx tsx tools/rs2check.ts --content ../content` runs only the RuneScript compiler and prints `path:line:col: severity: message` (exit 1 on errors; `--only <glob>` narrows the report, `--json` gives machine output). It reads the content tree and writes nothing: no pack, no `script.dat`, nothing under `data/`, so it is safe next to a running engine. Its symbol tables come from the config sources instead of the pack. `npx tsx tools/rs2check-verify.ts` diffs them against the real build's tables after a change to `tools/pack/`. It does not run the rest of `npm run build` (config value checks, interfaces, maps).
+```sh
+cd engine
+npm ci
+npm ci --prefix tools/rs2-lsp
+npm run lint
+npx tsc --noEmit
+node --import tsx --test --test-force-exit src/io/GZip.test.ts
+```
 
-**Language server and compiler.** The engine installs the vendored Fairy Ring
-compiler fork `0.9.7-fr.1` through a repository-relative `file:` dependency.
-`npm ci` installs it without a separate compiler checkout. The packer and
-`rs2check` use its unchanged `CompileServerScript` entry point; the
-[RuneScript LSP](tools/rs2-lsp/README.md) automatically uses its
-`createCheckSession` API for per-file diagnostic ranges and cached parsing.
-Install the LSP's separate package with `npm ci` in `tools/rs2-lsp`.
+To pack the content tree locally, with FR-content checked out beside this repository, run `npm run build`.
 
-### Revision-377 client packets
+This package has no `npm test` script. The revision-377 client-protocol audit is [`src/network/game/client/ClientGameProt377.test.ts`](src/network/game/client/ClientGameProt377.test.ts), named in [AGENTS.md](AGENTS.md), section 1. Run any test file directly with `node --import tsx --test --test-force-exit <path>`.
 
-Client-Java 377 defines the client-to-server wire layout. Public chat uses
-negated colour and add-128 effect bytes. All six Java effects (0–5) are accepted.
-Camera pitch and yaw use little-endian unsigned words. Pause-button messages
-retain the unsigned component word, while script resumption remains unchanged.
-Abuse reports accept all thirteen Java rules (wire reasons 0–12), including
-asking for personal details; a valid thirteenth-rule report does not ban its sender.
+Do not commit `.env` files.
 
-`src/network/game/client/ClientGameProt377.test.ts` covers all 80 descriptors.
-It checks independent Java golden bodies for the 64 interpreted packets.
-The other 16 packets are framed and deliberately discarded, including name
-dialogue responses and telemetry that has no engine handler.
+## RuneScript language server
 
-### Private messages
+[`tools/rs2-lsp`](tools/rs2-lsp/README.md) is a language server for RuneScript. Install its dependencies with `npm ci --prefix tools/rs2-lsp`.
 
-With the friend server enabled, private-message delivery uses the recipient's
-private mode, friend list and ignore list. Online status uses a separate named
-predicate that currently keeps the same ignore rule as delivery.
-Both predicates require an online, fully loaded recipient. Registered senders
-with `staffLvl > 1` retain the existing privacy bypass only after that check.
-Rejected messages stay silent. Mode and list changes notify online followers
-without requiring a relog. Registration loads both lists before marking the
-recipient loaded. An in-flight load cannot overwrite concurrent list updates.
-On SQLite, loaded means both queries returned, not that both lists are correct.
-The existing driver reports failed reads as empty rows, which become empty lists.
+The engine's compiler is `@lostcityrs/runescript` `0.9.7-fr.1`, a Fairy Ring build vendored as a tarball in `tools/vendor/` and installed through a `file:` dependency in `package.json`. `npm ci` installs it with no separate checkout.
 
-Run the friend-server regression tests with
-`node --import tsx --test src/server/friend/FriendServer.test.ts`.
-They use an isolated SQLite database and capture the real relay output.
+## Key revision-377 features
 
-### Private region templates
+- **Client protocol.** [`src/network/game/client/ClientGameProt377.test.ts`](src/network/game/client/ClientGameProt377.test.ts) audits the 80 Client-Java 377 packet descriptors against 64 golden bodies.
+- **Singleworld database.** `DB_BACKEND` defaults to `sqlite`. The singleworld migrations are checked in CI ([`.github/workflows/migrations.yml`](.github/workflows/migrations.yml)), which runs them against MySQL 8.
 
-Every assigned region zone copies static collision from the collision store.
-A source does not need a live World zone object.
-Both source paths use the same rotation, entity-occupancy mask and outbound wall mirrors.
-Region teardown removes assigned and mirror-only zones and deallocates their collision.
-Run the real-map regression from the engine directory after a full content build:
-`node --import tsx ../content/tests/instance-collision/test_instance_collision.mjs`.
+## Accuracy & completeness
 
-### Multi-form NPC operations
+We do **not** claim this tree is authentic, original, or complete. Work continues under an accuracy bar, and people and agents make mistakes.
 
-`npc_hasop` checks the form seen by the script's active player, like `npc_name`
-and `npc_type`. Without an active player, it checks the base type.
-Hidden or invalid selections retain the existing resolver's base-type fallback.
-NPC stats remain shared and are not selected per player.
-Run the regression with
-`node --import tsx --test --test-force-exit src/engine/script/handlers/NpcHasop.test.ts`.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for contribution templates, review expectations, and local setup.
+- Report problems through issues on the repository.
 
+## License & IP
 
-### Common issues
-
-* `'"java"' is not recognized...` — Java not installed (some pack steps may need it).  
-* Class file version errors — wrong Java major; set `JAVA_PATH` in `.env` if needed.  
-* Pack orphans under `BUILD_VERIFY=true` — known experiment friction; see workspace pack notes (do not treat soft skip as authenticity).
-
-
-## Completeness disclaimer
-
-We do **not** claim this tree **is** authentic, original, or complete. Work is ongoing under an accuracy bar; humans and agents make mistakes. **Good-faith contributions from all** are welcome and will not be dismissed without clear rationale (see companion workspace `CONTRIBUTING.md`).
-
-## License
-
-This project is licensed under the [MIT License](LICENSE) as upstream.  
-Do **not** relicense Lost City–originated code as original work of this project.  
-See [NOTICE.md](NOTICE.md).
-
-## Upstream
-
-- Engine-TS: https://github.com/LostCityRS/Engine-TS  
-- Content: https://github.com/LostCityRS/Content  
-- Server (simplified setup, upstream): https://github.com/LostCityRS/Server  
-- Lost City forum: https://lostcity.rs/
-
-**Never push experiment work to `LostCityRS/*` without explicit permission.**  
-Push remote (operator): `private` → [Fairy-Ring/FR-engine](https://github.com/Fairy-Ring/FR-engine).
+- **Source authored here:** [MIT](LICENSE). See the `LICENSE` file for the full text.
+- **Lost City–originated code:** keeps its upstream attribution. Do not relicense it as original work of this project. See [NOTICE.md](NOTICE.md).
+- **Jagex material:** RuneScape is a trademark of Jagex Ltd. Jagex material is not covered by MIT. See [NOTICE.md](NOTICE.md).
