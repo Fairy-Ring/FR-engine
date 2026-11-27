@@ -609,6 +609,9 @@ export default class Player extends PathingEntity {
             this.write(new IfClose());
             this.pendingModalClose = false;
         }
+        if (this.modalTutorial !== -1) {
+            this.write(new TutOpen(this.modalTutorial));
+        }
         // tabs could have been updated while reconnecting, make sure we sync them now
         for (let i = 0; i < this.tabs.length; i++) {
             this.write(new IfSetTab(this.tabs[i], i));

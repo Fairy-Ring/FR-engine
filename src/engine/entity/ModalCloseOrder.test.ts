@@ -319,3 +319,23 @@ test('client close and delayed-script completion preserve the sticky prompt unti
     assert.equal(player.modalState, ModalState.NONE);
     assert.deepEqual(ids(), [158, 158]);
 });
+
+for (const tutorial of [-1, 400]) {
+    test(`reconnect ${tutorial === -1 ? 'omits a closed' : 'resends the active'} sticky root`, () => {
+        const { player, packets } = fixture();
+        if (tutorial !== -1) {
+            player.openTutorial(tutorial);
+        }
+        const expected = tutorial === -1 ? [] : [packets[0]];
+        const start = packets.length;
+        const opens = () => packets.slice(start).filter(bytes => bytes[0] === ServerGameProt.TUT_OPEN.id);
+        player.onReconnect();
+        player.encodeOut();
+        assert.deepEqual(opens(), expected, 'a replacement client receives only the active sticky root');
+        assert.equal(player.modalTutorial, tutorial);
+        assert.equal(player.modalState, tutorial === -1 ? ModalState.NONE : ModalState.TUT);
+        player.onReconnect();
+        player.encodeOut();
+        assert.deepEqual(opens(), [...expected, ...expected], 'a same-client reconnect safely resends the same root');
+    });
+}
