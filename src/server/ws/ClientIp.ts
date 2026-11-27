@@ -26,7 +26,8 @@ export function resolveClientIp(socketRemoteAddress: string | undefined, headers
     }
 
     const candidate = header.trim();
-    if (isIP(candidate) === 0) {
+    // net.isIP accepts IPv6 zone IDs (fe80::1%lo0); a zone is never a client identity
+    if (candidate.includes('%') || isIP(candidate) === 0) {
         return fallback;
     }
 

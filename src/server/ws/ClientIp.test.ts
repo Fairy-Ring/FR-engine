@@ -52,6 +52,12 @@ test('malformed header values fall back to the socket address', () => {
     }
 });
 
+test('IPv6 zone IDs in the header fall back to the socket address', () => {
+    for (const value of ['fe80::1%lo0', '2001:db8::7%arbitrary', '::ffff:127.0.0.1%lo0', ' fe80::1%1 ']) {
+        assert.equal(resolveClientIp('::1', { 'cf-connecting-ip': value }, true), '::1', JSON.stringify(value));
+    }
+});
+
 test('array header values are rejected, even with one element', () => {
     assert.equal(resolveClientIp('127.0.0.1', { 'cf-connecting-ip': [CF_IPV4, '198.51.100.9'] }, true), '127.0.0.1');
     assert.equal(resolveClientIp('::1', { 'cf-connecting-ip': [CF_IPV4] }, true), '::1');

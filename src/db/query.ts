@@ -7,8 +7,31 @@ import { DB } from '#/db/types.js';
 import { NodeSqliteDialect } from '#/db/dialect/NodeSqliteDialect.js';
 import Environment from '#/util/Environment.js';
 
+const SQLITE_BUSY_TIMEOUT_MS = 5000;
+const SQLITE_BUSY = 5;
+
+function isSqliteBusy(err: unknown): boolean {
+    return err instanceof Error && 'errcode' in err && typeof err.errcode === 'number' && (err.errcode & 0xff) === SQLITE_BUSY;
+}
+
 export function configureSqliteDatabase(database: DatabaseSync): void {
-    database.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+    // busy_timeout first: switching to WAL takes a lock that another process opening db.sqlite may hold
+    database.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
+
+    // Processes switching a fresh file to WAL at the same time can deadlock on the lock upgrade;
+    // SQLite then returns SQLITE_BUSY at once without calling the busy handler, so retry until the same deadline.
+    const deadline = Date.now() + SQLITE_BUSY_TIMEOUT_MS;
+    for (;;) {
+        try {
+            database.exec('PRAGMA journal_mode = WAL;');
+            return;
+        } catch (err) {
+            if (!isSqliteBusy(err) || Date.now() >= deadline) {
+                throw err;
+            }
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+        }
+    }
 }
 
 let dialect: Dialect;
